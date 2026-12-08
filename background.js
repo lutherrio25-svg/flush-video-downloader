@@ -250,7 +250,7 @@ function FLUSH_EXT(u) {
  * chrome.downloads tidak bisa menyetel Referer, jadi kalau host media beda dengan
  * host halaman (atau unduhan gagal), file diambil dari konteks halaman (fetch di
  * content script -> Referer otomatis = URL halaman) lalu disimpan sebagai blob.
- * Berjalan sepenuhnya di browser: tanpa server, tanpa yt-dlp.
+ * Berjalan sepenuhnya di browser: tanpa server, tanpa proses eksternal.
  */
 async function downloadViaPage(tabId, url, filename) {
   if (tabId == null || tabId < 0) return { ok: false, error: 'tab tidak diketahui' };
@@ -433,15 +433,15 @@ const NEED_EXTRACTOR = [
   ['x.com', 'X/Twitter'], ['twitter.com', 'X/Twitter'],
 ];
 
-/** Pesan khusus untuk situs yang cuma bisa lewat yt-dlp (proyek ytdlp-cli). */
+/** Pesan untuk situs yang videonya dikunci tanda tangan/token (mustahil dari browser). */
 function extractorHint(pageUrl) {
   let host = '';
   try { host = new URL(pageUrl).hostname.replace(/^www\./, ''); } catch { return ''; }
   const hit = NEED_EXTRACTOR.find(([d]) => host === d || host.endsWith('.' + d));
   if (!hit) return '';
-  return `${hit[1]}: video dirakit JavaScript + perlu signature/PO token, jadi tidak bisa diambil dari browser (login pun tidak menolong). Pakai script yt-dlp:\n\n`
-    + `node vidgrab-ytdlp.mjs get "${pageUrl}" --out ./unduhan\n\n`
-    + `(folder proyek: Documents\\vidgrab\\ytdlp-cli)`;
+  return `${hit[1]}: video dirakit JavaScript dan dikunci signature/PO token oleh penyedianya, `
+    + `jadi tidak bisa diambil dari browser — login pun tidak menolong. `
+    + `Coba unduh lewat aplikasi resmi situs itu, atau buka halaman lain yang menyajikan file videonya langsung.`;
 }
 
 /**
@@ -481,7 +481,7 @@ async function smartDownload(msg) {
     }
   }
   if (msg.kind === 'dash' || /\.mpd(?:[?#]|$)/i.test(String(url))) {
-    return { ok: false, error: 'DASH (.mpd) belum didukung ekstensi — pakai vidgrab-ytdlp untuk aliran ini.' };
+    return { ok: false, error: 'Aliran DASH (.mpd) tidak didukung: manifest-nya memecah video jadi segmen terpisah tanpa indeks yang bisa digabung aman di browser.' };
   }
 
   // Sumber yang sudah dikenali penyadap/popup: ambil lewat konteks halaman DULU.

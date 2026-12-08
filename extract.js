@@ -235,8 +235,8 @@
   /**
    * YouTube: parse ytInitialPlayerResponse -> streamingData.formats (progresif,
    * video+audio, bisa langsung diunduh) + adaptiveFormats (url langsung bila ada)
-   * + hlsManifestUrl. Item berbasis signatureCipher dilewati (butuh decipher —
-   * untuk itu tombol CLI yt-dlp).
+   * + hlsManifestUrl. Item berbasis signatureCipher dilewati karena butuh
+   * decipher milik player (tidak tersedia di ekstensi).
    */
   function parseYoutube(html, base) {
     const out = [];

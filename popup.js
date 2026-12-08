@@ -96,7 +96,7 @@ function renderAll(resp, note) {
   saveHistory(total);
 }
 
-// Situs yang cuma bisa lewat yt-dlp: kasih tahu di layar, jangan pesan generik.
+// Situs yang videonya dikunci tanda tangan/token: jelaskan apa adanya, tanpa pesan generik.
 function emptyHint() {
   let host = '';
   try { host = new URL(PAGE.href || '').hostname.replace(/^www\./, ''); } catch { /* url aneh */ }
@@ -109,7 +109,7 @@ function emptyHint() {
     ['x.com', 'X/Twitter'], ['twitter.com', 'X/Twitter'],
   ];
   const hit = map.find(([d]) => host === d || host.endsWith('.' + d));
-  if (hit) return `${hit[1]} tidak bisa diunduh dari browser (login tidak menolong) — pakai script yt-dlp: vidgrab-ytdlp.mjs get "<url>"`;
+  if (hit) return `${hit[1]}: video dikunci signature/token dan tidak bisa diambil dari browser — login pun tidak menolong. Putar videonya sekali, lalu pindai ulang.`;
   return 'Tidak ada video terdeteksi';
 }
 
