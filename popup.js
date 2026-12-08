@@ -103,7 +103,7 @@ function renderAll(resp, note) {
   if (total) parts.push(`${total} sumber`);
   const sum = cards ? parts.join(' · ') + suffix : null;
   setStatus(sum || emptyHint(), sum ? 'ok' : 'err');
-  $('#count').textContent = `${cards} video`;
+  $('#count').textContent = groupsStream.length ? `${cards} media` : `${cards} video`;
   saveHistory(cards);
 }
 
@@ -137,16 +137,39 @@ function isUiAsset(url) {
   } catch { return false; }
 }
 
-/** Kunci identitas video: path tanpa penanda kualitas/ekstensi.
- *  Semua varian CDN dari satu video -> kunci sama; video berbeda -> kunci beda. */
+/** ID media stabil dari CDN yang memecah satu video jadi banyak berkas
+ *  (X: /ext_tw_video/<id>/pu/vid/1280x720/<hash>.mp4, IG, Dailymotion). */
+function mediaId(u) {
+  const host = u.hostname;
+  let m;
+  if (/(?:^|\.)twimg\.com$/i.test(host)) {
+    m = /\/(?:ext_tw_video|amplify_video|tweet_video)\/(\d{6,25})\b/i.exec(u.pathname);
+    if (m) return 'x:' + m[1];
+  }
+  if (/(?:^|\.)(?:instagram\.com|cdninstagram\.com|fbcdn\.net)$/i.test(host)) {
+    m = /\/(\d{8,25})[-_./]/.exec(u.pathname);
+    if (m) return 'ig:' + m[1];
+  }
+  if (/(?:^|\.)(?:dailymotion\.com|dmcdn\.net)$/i.test(host)) {
+    m = /\/(?:video|embed\/video|cdn)\/([A-Za-z0-9]{5,12})\b/.exec(u.pathname);
+    if (m) return 'dm:' + m[1].toLowerCase();
+  }
+  return null;
+}
+
+/** Kunci identitas video: id media bila ada, kalau tidak path tanpa penanda
+ *  kualitas/resolusi/ekstensi. Semua varian satu video -> kunci sama. */
 function videoKey(s) {
   let u;
   try { u = new URL(s.url); } catch { return String(s.url || ''); }
   if (typeof s.videoId === 'string' && s.videoId) return 'id:' + s.videoId;
   if (typeof s.id === 'string' && s.id) return 'id:' + s.id;
+  const mid = mediaId(u);
+  if (mid) return mid;
   let path = u.pathname
-    .replace(/\.(mp4|webm|mov|m4v|mkv|flv|ts|m4s)$/i, '')
-    .replace(/[._/-](2160|1440|1080|720|540|480|360|240|hd|sd|fhd|uhd|hq|lq)(?=[._/-]|$)/gi, '')
+    .replace(/\.(mp4|webm|mov|m4v|mkv|flv|ts|m4s|m3u8|mpd)$/i, '')
+    .replace(/(?:^|[._/-])\d{2,4}x\d{2,4}(?=[._/-]|$)/gi, '')
+    .replace(/[._/-](2160|1440|1080|720|540|480|360|270|240|144|hd|sd|fhd|uhd|hq|lq)(?=[._/-]|$)/gi, '')
     .replace(/\/{2,}/g, '/')
     .replace(/\/+$/, '');
   // parameter yang benar-benar menandai video (bukan kualitas/bitrate)
@@ -177,7 +200,7 @@ function renderGroups(groupsDirect, groupsStream) {
   const nAll = nDirect + groupsStream.length;
 
   group(list, `Video (${nDirect})`, groupsDirect.map((g, i) => directRow(g, i, nAll)));
-  group(list, `Streaming (${groupsStream.length})`, groupsStream.map((g, i) => streamRow(g[0], nDirect + i, nAll)));
+  group(list, `Streaming (${groupsStream.length})`, groupsStream.map((g, i) => streamRow(g, nDirect + i, nAll)));
 }
 
 function group(parent, title, rows) {
@@ -380,41 +403,51 @@ function directRow(list, idx = 0, total = 1) {
   return li;
 }
 
-function streamRow(s, idx = 0, total = 1) {
+/** Satu kartu untuk satu aliran (HLS/DASH). Varian playlist yang sudah
+ *  terdeteksi di halaman dipakai langsung; kalau cuma satu, master dibaca. */
+function streamRow(list, idx = 0, total = 1) {
+  const items = (Array.isArray(list) ? list : [list]).slice().sort((a, b) => resRank(b) - resRank(a));
   const li = document.createElement('li');
   li.className = 'item card';
-  let cur = s;
+  let cur = items[0];
 
-  const head = cardHead(s, false, () => cur);
-  if (total > 1) tagTitle(head, idx, s.url);
+  const head = cardHead(cur, false, () => cur);
+  if (total > 1) tagTitle(head, idx, cur.url);
   head.querySelector('.info').onclick = () => li.classList.toggle('open');
 
   const actions = el('div', 'card-actions');
   const btnDl = el('button', 'btn dl', 'Unduh');
-  btnDl.disabled = true;
   const btnCopy = el('button', 'btn copy', 'Salin');
   btnCopy.onclick = () => copyUrl(cur.url, btnCopy);
-
-  const urlEl = el('div', 'url', s.url);
+  const urlEl = el('div', 'url', cur.url);
+  const arm = () => {
+    btnDl.disabled = false;
+    btnDl.onclick = () => downloadHls(cur.url, cur.label, btnDl);
+  };
   li.append(head, actions, urlEl);
 
-  // Muat resolusi lalu taruh di downnav; default = tertinggi (sumber).
+  if (items.length > 1) {
+    // semua varian sudah ada di halaman -> jangan panggil network lagi
+    attachResPicker(head, items, () => cur, v => { cur = v; urlEl.textContent = v.url; });
+    arm();
+    actions.append(btnDl, btnCopy);
+    return li;
+  }
+
+  // hanya satu playlist: baca master untuk daftar resolusi; default tertinggi
+  btnDl.disabled = true;
   chrome.runtime.sendMessage(
-    { flush: 'background', type: 'FLUSH_HLS_VARIANTS', url: s.url, label: s.label },
+    { flush: 'background', type: 'FLUSH_HLS_VARIANTS', url: cur.url, label: cur.label },
     r => {
       const vars = (r && r.ok && r.variants && r.variants.length)
-        ? r.variants.map(v => ({ ...v, kind: v.kind || s.kind })).sort((a, b) => resRank(b) - resRank(a))
+        ? r.variants.map(v => ({ ...v, kind: v.kind || cur.kind })).sort((a, b) => resRank(b) - resRank(a))
         : [];
-      if (!vars.length) {
-        btnDl.disabled = false;
-        btnDl.onclick = () => downloadHls(cur.url, cur.label, btnDl);
-        actions.append(btnDl, btnCopy);
-        return;
+      if (vars.length) {
+        cur = vars[0];
+        urlEl.textContent = cur.url;
+        attachResPicker(head, vars, () => cur, v => { cur = v; urlEl.textContent = v.url; });
       }
-      cur = vars[0];
-      attachResPicker(head, vars, () => cur, v => { cur = v; urlEl.textContent = v.url; });
-      btnDl.disabled = false;
-      btnDl.onclick = () => downloadHls(cur.url, cur.label, btnDl);
+      arm();
       actions.append(btnDl, btnCopy);
     }
   );
