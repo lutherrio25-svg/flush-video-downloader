@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8" />
+  <meta name="color-scheme" content="dark" />
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <header>
+    <div class="brand">FLUSH</div>
+    <div id="page-title" class="page-title">memindai halaman…</div>
+  </header>
+
+  <div id="status" class="status" role="status" aria-live="polite" aria-atomic="true">Mendeteksi video…</div>
+  <ul id="list" class="list"></ul>
+
+  <footer>
+    <button id="btn-rescan" class="ghost" type="button">↻ pindai ulang</button>
+    <span id="count" class="count"></span>
+  </footer>
+
+  <!-- Preview player: buka dengan klik thumbnail; video + suara -->
+  <div id="player" class="player" hidden>
+    <div class="player-bar">
+      <div id="pv-title" class="player-title"></div>
+      <button id="pv-close" class="pv-close" type="button" aria-label="Tutup preview">✕</button>
+    </div>
+    <video id="pv-video" class="pv-video" controls playsinline preload="metadata"></video>
+    <div id="pv-msg" class="pv-msg" hidden></div>
+  </div>
+
+  <script src="extract.js"></script>
+  <script src="popup.js"></script>
+</body>
+</html>

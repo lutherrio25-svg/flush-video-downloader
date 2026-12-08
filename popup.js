@@ -1,0 +1,424 @@
+/**
+ * popup.js — UI v3 "Flush Video Downloader": kartu video (thumbnail, chip jenis +
+ * resolusi, judul, host), preview bersuara, unduh/salin per kartu. Semua di browser,
+ * tanpa server. Tanpa paywall.
+ *
+ * ANTI-STUCK: scan() punya watchdog 14 dtk; kalau content script tidak
+ * menjawab, popup fallback ke cache network (webRequest) dari background —
+ * popup tidak boleh menggantung di "Mendeteksi media…".
+ */
+const $ = sel => document.querySelector(sel);
+let PAGE = { title: '', href: '', sources: [], subs: [] };
+let scanTimer = null;
+
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area !== 'session') return;
+  for (const [k, v] of Object.entries(changes)) {
+    if (!k.startsWith('flush_progress_')) continue;
+    renderProgress(v.newValue);
+  }
+});
+
+function renderProgress(p) {
+  const el = $('#status');
+  if (!p) return;
+  if (p.phase === 'manifest') el.textContent = 'Mengambil manifest HLS…';
+  else if (p.phase === 'segments') el.textContent = `Mengunduh segmen HLS: ${p.done}/${p.total}`;
+  else if (p.phase === 'assemble') el.textContent = 'Merakit file…';
+  else if (p.phase === 'done') el.textContent = `Selesai (${(p.size / 1048576).toFixed(1)} MB)`;
+  el.className = 'status ok';
+}
+
+function setStatus(text, cls) {
+  const el = $('#status');
+  el.textContent = text;
+  el.className = 'status' + (cls ? ' ' + cls : '');
+}
+
+async function activeTab() {
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  return tab;
+}
+
+async function scan() {
+  setStatus('Mendeteksi media…');
+  $('#list').innerHTML = '';
+  $('#count').textContent = '';
+  clearTimeout(scanTimer);
+
+  const tab = await activeTab();
+  if (!tab || !tab.id) { setStatus('Tidak ada tab aktif.', 'err'); return; }
+  if (!/^https?:/.test(tab.url || '')) { setStatus('Halaman ini tidak bisa dipindai (chrome:// atau file).', 'err'); return; }
+
+  // watchdog: content script punya budget sendiri (12 dtk) di content.js;
+  // ini cadangan terakhir kalau pesan tidak balik sama sekali.
+  scanTimer = setTimeout(() => {
+    fallbackNetwork(tab, 'Pemindaian halaman lambat — menampilkan deteksi network.');
+  }, 14000);
+
+  chrome.tabs.sendMessage(tab.id, { type: 'FLUSH_GET_SOURCES' }, resp => {
+    clearTimeout(scanTimer);
+    if (chrome.runtime.lastError || !resp) {
+      fallbackNetwork(tab, 'Content script belum masuk — reload tab untuk hasil lengkap.');
+      return;
+    }
+    if (!resp.ok) { setStatus('Gagal memindai: ' + resp.error, 'err'); return; }
+    renderAll(resp);
+  });
+}
+
+/** Fallback: pakai cache webRequest di background (jalan walau content script gagal). */
+function fallbackNetwork(tab, note) {
+  chrome.runtime.sendMessage({ flush: 'background', type: 'FLUSH_GET_NETWORK', tabId: tab.id }, r => {
+    const items = (r && r.ok && r.items) || [];
+    if (!items.length) { setStatus(note + ' Tidak ada media terdeteksi.', 'err'); return; }
+    renderAll({ ok: true, title: tab.title || '', href: tab.url, sources: items, subs: [] }, note);
+  });
+}
+
+function renderAll(resp, note) {
+  PAGE = resp;
+  PAGE.thumb = resp.poster || '';
+  $('#page-title').textContent = resp.title || resp.href;
+  $('#page-title').title = resp.title || resp.href;
+
+  // HANYA video: kind video / hls / dash. Audio, subtitle, segmen, other disembunyikan.
+  const vids = (resp.sources || []).filter(s => s.kind === 'video' || s.kind === 'hls' || s.kind === 'dash');
+  const direct = vids.filter(s => s.kind === 'video').sort((a, b) => resRank(b) - resRank(a));
+  const stream = vids.filter(s => s.kind === 'hls' || s.kind === 'dash').sort((a, b) => resRank(b) - resRank(a));
+
+  renderGroups(direct, stream);
+  const total = vids.length;
+  let suffix = resp.partial ? ' (parsial)' : '';
+  if (note) suffix += ' — ' + note;
+  setStatus(total ? `${total} video terdeteksi${suffix}` : emptyHint(), total ? 'ok' : 'err');
+  $('#count').textContent = `${total} video`;
+  saveHistory(total);
+}
+
+// Situs yang cuma bisa lewat yt-dlp: kasih tahu di layar, jangan pesan generik.
+function emptyHint() {
+  let host = '';
+  try { host = new URL(PAGE.href || '').hostname.replace(/^www\./, ''); } catch { /* url aneh */ }
+  const map = [
+    ['youtube.com', 'YouTube'], ['youtu.be', 'YouTube'],
+    ['tiktok.com', 'TikTok'], ['instagram.com', 'Instagram'],
+    ['vimeo.com', 'Vimeo'], ['dailymotion.com', 'Dailymotion'],
+    ['soundcloud.com', 'SoundCloud'], ['bilibili.com', 'Bilibili'],
+    ['twitch.tv', 'Twitch'], ['facebook.com', 'Facebook'],
+    ['x.com', 'X/Twitter'], ['twitter.com', 'X/Twitter'],
+  ];
+  const hit = map.find(([d]) => host === d || host.endsWith('.' + d));
+  if (hit) return `${hit[1]} tidak bisa diunduh dari browser (login tidak menolong) — pakai script yt-dlp: vidgrab-ytdlp.mjs get "<url>"`;
+  return 'Tidak ada video terdeteksi';
+}
+
+function renderGroups(direct, stream) {
+  const list = $('#list');
+  list.innerHTML = '';
+
+  group(list, `Video (${direct.length})`, direct.length ? [directRow(direct)] : []);
+  group(list, `Streaming (${stream.length})`, stream.map(s => streamRow(s)));
+}
+
+function group(parent, title, rows) {
+  if (!rows.length) return;
+  const head = document.createElement('div');
+  head.className = 'group-head';
+  head.textContent = title;
+  parent.append(head);
+  for (const r of rows) parent.append(r);
+}
+
+function hostOf(u) {
+  try { const x = new URL(u); return x.host + x.pathname.slice(0, 42); } catch { return String(u).slice(0, 56); }
+}
+
+/** Jenis video ringkas: HLS / DASH / SEGMEN / AUDIO / SUB / MP4 / WEBM … */
+function kindLabel(s) {
+  if (s.kind === 'hls') return 'HLS';
+  if (s.kind === 'dash') return 'DASH';
+  if (s.kind === 'seg') return 'SEGMEN';
+  if (s.kind === 'audio') return 'AUDIO';
+  if (s.kind === 'sub') return 'SUB';
+  const e = (FLUSH.extOf(s.url) || '').replace('.', '').toUpperCase();
+  return e || 'VIDEO';
+}
+
+function badgeClass(s) {
+  if (s.kind === 'hls') return 'badge hls';
+  if (s.kind === 'dash') return 'badge dash';
+  if (s.kind === 'seg') return 'badge seg';
+  if (s.kind === 'audio' || s.kind === 'sub' || s.kind === 'other') return 'badge other';
+  return 'badge';
+}
+
+function videoTitle(s) {
+  const t = (PAGE.title || '').trim();
+  if (t) return t;
+  try {
+    const f = decodeURIComponent((new URL(s.url).pathname.split('/').pop() || ''));
+    return f || 'Video';
+  } catch { return 'Video'; }
+}
+
+/** Thumbnail preview: og:image halaman; fallback kotak FLUSH. Klik = putar preview. */
+function thumbEl(getS) {
+  const wrap = el('div', 'thumb');
+  wrap.title = 'Putar preview (cek video + suara)';
+  wrap.onclick = ev => {
+    if (ev && ev.stopPropagation) ev.stopPropagation();
+    const s = typeof getS === 'function' ? getS() : getS;
+    if (s) openPlayer(s);
+  };
+  const src = PAGE.thumb;
+  if (src) {
+    const img = document.createElement('img');
+    img.src = src;
+    img.alt = 'preview';
+    img.loading = 'lazy';
+    img.referrerPolicy = 'no-referrer';
+    img.onerror = () => { img.remove(); wrap.classList.add('empty'); };
+    wrap.append(img);
+  } else {
+    wrap.classList.add('empty');
+  }
+  wrap.append(el('span', 'thumb-play', '▶'));
+  return wrap;
+}
+
+/** Kepala kartu: thumbnail + judul + chip jenis + host (+ chip resolusi bila multi). */
+function cardHead(s, isSource, getter) {
+  const chips = el('div', 'chips',
+    el('span', badgeClass(s), kindLabel(s)),
+    el('span', 'chip host', hostOf(s.url)),
+  );
+  if (isSource) chips.append(el('span', 'chip src', 'SUMBER'));
+  const titleEl = el('div', 'title', videoTitle(s));
+  titleEl.title = videoTitle(s);
+  const head = el('div', 'card-head', thumbEl(getter || (() => s)),
+    el('div', 'info', titleEl, chips));
+  head._chips = chips;
+  return head;
+}
+
+/** Peringkat resolusi numerik dari label ('1080p') atau resolution ('1920x1080'). */
+function resRank(v) {
+  const res = (v && v.resolution) || '';
+  const m = /x(\d+)/i.exec(res);
+  if (m) return Number(m[1]);
+  const l = /(\d{3,4})p?/.exec(String((v && v.label) || ''));
+  return l ? Number(l[1]) : 0;
+}
+
+function downloadHls(url, label, btn) {
+  btn.disabled = true;
+  setStatus('Memulai unduhan HLS…');
+  chrome.runtime.sendMessage(
+    { flush: 'background', type: 'FLUSH_DOWNLOAD_HLS', variantUrl: url, title: PAGE.title, label },
+    rr => {
+      btn.disabled = false;
+      if (rr && rr.ok) { btn.textContent = '✓'; setStatus(`Tersimpan: ${rr.filename} (${(rr.size / 1048576).toFixed(1)} MB)`, 'ok'); }
+      else { btn.textContent = 'Gagal'; setStatus('HLS gagal: ' + ((rr && rr.error) || 'unknown'), 'err'); }
+      setTimeout(() => { btn.textContent = 'Unduh'; }, 3000);
+    }
+  );
+}
+
+/** Label satu pilihan resolusi; pilihan pertama = sumber (tertinggi). */
+function resLabel(v, i) {
+  const base = v.label || 'auto';
+  return i === 0 ? base + ' · SUMBER' : base;
+}
+
+/** Chip resolusi (kecil) di baris metadata; klik = menu pilihan. */
+function attachResPicker(head, items, getCur, onPick) {
+  if (!items || items.length < 2) return null;
+  const chips = head._chips || head.querySelector('.chips');
+  if (!chips) return null;
+  const wrap = el('div', 'reswrap');
+  const btn = el('button', 'chip resbtn');
+  btn.type = 'button';
+  btn.ariaLabel = 'Pilih resolusi';
+  const menu = el('div', 'resmenu');
+  menu.hidden = true;
+
+  const paint = () => {
+    const i = Math.max(0, items.indexOf(getCur()));
+    btn.textContent = resLabel(items[i], i) + ' ▾';
+  };
+  items.forEach((v, i) => {
+    const o = el('button', 'resopt' + (i === 0 ? ' top' : ''), resLabel(v, i));
+    o.type = 'button';
+    o.onclick = ev => {
+      if (ev && ev.stopPropagation) ev.stopPropagation();
+      menu.hidden = true;
+      btn.ariaExpanded = 'false';
+      onPick(v, i);
+      paint();
+    };
+    menu.append(o);
+  });
+  btn.onclick = ev => {
+    if (ev && ev.stopPropagation) ev.stopPropagation();
+    menu.hidden = !menu.hidden;
+    btn.ariaExpanded = String(!menu.hidden);
+  };
+  btn.ariaExpanded = 'false';
+  wrap.append(btn, menu);
+  chips.append(wrap);
+  paint();
+  return { paint };
+}
+
+/** Satu kartu untuk semua video langsung; resolusi dipilih dari downnav. */
+function directRow(list) {
+  const li = document.createElement('li');
+  li.className = 'item card';
+  let cur = list[0];
+
+  const head = cardHead(cur, false, () => cur);
+  head.querySelector('.info').onclick = () => li.classList.toggle('open');
+
+  const actions = el('div', 'card-actions');
+  const btnDl = el('button', 'btn dl', 'Unduh');
+  btnDl.onclick = async () => {
+    btnDl.disabled = true;
+    setStatus('Mengunduh…');
+    const tab = await activeTab().catch(() => null);
+    chrome.runtime.sendMessage(
+      { flush: 'background', type: 'FLUSH_DOWNLOAD', url: cur.url, title: PAGE.title, tabId: tab && tab.id, filename: FLUSH.safeFilename(PAGE.title, cur.label, FLUSH.extOf(cur.url)) },
+      r => {
+        btnDl.disabled = false;
+        if (r && r.ok) setStatus(r.viaPage ? 'Selesai — file masuk Downloads' : 'Mengunduh file…', 'ok');
+        else { setStatus('Gagal: ' + ((r && r.error) || 'unknown'), 'err'); btnDl.textContent = 'Gagal'; }
+        setTimeout(() => { btnDl.textContent = 'Unduh'; }, 2500);
+      }
+    );
+  };
+  const btnCopy = el('button', 'btn copy', 'Salin');
+  btnCopy.onclick = () => copyUrl(cur.url, btnCopy);
+
+  const urlEl = el('div', 'url', cur.url);
+  attachResPicker(head, list, () => cur, v => {
+    cur = v;
+    urlEl.textContent = v.url;
+    btnDl.title = 'Unduh ' + resLabel(v, 0);
+  });
+  actions.append(btnDl, btnCopy);
+  li.append(head, actions, urlEl);
+  return li;
+}
+
+function streamRow(s) {
+  const li = document.createElement('li');
+  li.className = 'item card';
+  let cur = s;
+
+  const head = cardHead(s, false, () => cur);
+  head.querySelector('.info').onclick = () => li.classList.toggle('open');
+
+  const actions = el('div', 'card-actions');
+  const btnDl = el('button', 'btn dl', 'Unduh');
+  btnDl.disabled = true;
+  const btnCopy = el('button', 'btn copy', 'Salin');
+  btnCopy.onclick = () => copyUrl(cur.url, btnCopy);
+
+  const urlEl = el('div', 'url', s.url);
+  li.append(head, actions, urlEl);
+
+  // Muat resolusi lalu taruh di downnav; default = tertinggi (sumber).
+  chrome.runtime.sendMessage(
+    { flush: 'background', type: 'FLUSH_HLS_VARIANTS', url: s.url, label: s.label },
+    r => {
+      const vars = (r && r.ok && r.variants && r.variants.length)
+        ? r.variants.map(v => ({ ...v, kind: v.kind || s.kind })).sort((a, b) => resRank(b) - resRank(a))
+        : [];
+      if (!vars.length) {
+        btnDl.disabled = false;
+        btnDl.onclick = () => downloadHls(cur.url, cur.label, btnDl);
+        actions.append(btnDl, btnCopy);
+        return;
+      }
+      cur = vars[0];
+      attachResPicker(head, vars, () => cur, v => { cur = v; urlEl.textContent = v.url; });
+      btnDl.disabled = false;
+      btnDl.onclick = () => downloadHls(cur.url, cur.label, btnDl);
+      actions.append(btnDl, btnCopy);
+    }
+  );
+  return li;
+}
+
+function el(tag, cls, ...kids) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  for (const k of kids) {
+    if (k == null) continue;
+    if (typeof k === 'string') e.textContent = (e.textContent || '') + k;
+    else e.append(k);
+  }
+  return e;
+}
+
+async function copyUrl(url, btn) {
+  try {
+    await navigator.clipboard.writeText(url);
+    btn.textContent = '✓';
+    setTimeout(() => { btn.textContent = 'Salin'; }, 1500);
+  } catch {
+    setStatus('Clipboard diblokir browser.', 'err');
+  }
+}
+
+async function saveHistory(total) {
+  if (!total) return;
+  try {
+    const { flush_history = [] } = await chrome.storage.local.get('flush_history');
+    flush_history.unshift({ ts: Date.now(), title: (PAGE.title || '').slice(0, 90), href: PAGE.href, count: total });
+    await chrome.storage.local.set({ flush_history: flush_history.slice(0, 200) });
+  } catch (_) {}
+}
+
+/** Preview in-popup: video + suara (tidak di-mute). HLS/DASH tidak diputar native. */
+function openPlayer(s) {
+  const wrap = $('#player'), v = $('#pv-video'), t = $('#pv-title'), m = $('#pv-msg');
+  if (!wrap || !v) return;
+  if (t) t.textContent = videoTitle(s);
+  wrap.hidden = false;
+  if (s.kind !== 'video') {
+    v.hidden = true;
+    if (m) {
+      m.hidden = false;
+      m.textContent = (s.kind === 'hls' || s.kind === 'dash')
+        ? 'Stream ' + kindLabel(s) + ' tidak bisa diputar langsung di browser (butuh pemutar MSE). Pakai Unduh — hasil gabungan bisa diputar di pemutar lokal — atau CLI.'
+        : 'Preview tidak tersedia untuk tipe ini.';
+    }
+    return;
+  }
+  if (m) m.hidden = true;
+  v.hidden = false;
+  v.src = s.url;
+  v.onerror = () => {
+    v.hidden = true;
+    if (m) { m.hidden = false; m.textContent = 'Gagal memutar preview — sumbernya menolak hotlink atau butuh login. Coba Unduh.'; }
+  };
+  try { const p = v.play(); if (p && p.catch) p.catch(() => {}); } catch (_) {}
+}
+
+function closePlayer() {
+  const wrap = $('#player'), v = $('#pv-video');
+  if (v) {
+    try { v.pause(); } catch (_) {}
+    try { v.removeAttribute('src'); if (v.load) v.load(); } catch (_) {}
+  }
+  if (wrap) wrap.hidden = true;
+}
+
+
+// scan tepat sekali: jangan dobel (DOMContentLoaded + pemanggilan langsung)
+$('#btn-rescan').onclick = scan;
+{ const c = $('#pv-close'); if (c) c.onclick = closePlayer; }
+{ const w = $('#player'); if (w) w.addEventListener('click', e => { if (e && e.target === w) closePlayer(); }); }
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', scan);
+else scan();
