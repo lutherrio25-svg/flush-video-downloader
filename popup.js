@@ -287,7 +287,7 @@ function directRow(list) {
     setStatus('Mengunduh…');
     const tab = await activeTab().catch(() => null);
     chrome.runtime.sendMessage(
-      { flush: 'background', type: 'FLUSH_DOWNLOAD', url: cur.url, title: PAGE.title, tabId: tab && tab.id, filename: FLUSH.safeFilename(PAGE.title, cur.label, FLUSH.extOf(cur.url)) },
+      { flush: 'background', type: 'FLUSH_DOWNLOAD', url: cur.url, pageUrl: PAGE.href, kind: cur.kind, label: cur.label, title: PAGE.title, tabId: tab && tab.id, filename: FLUSH.safeFilename(PAGE.title, cur.label, FLUSH.extOf(cur.url)) },
       r => {
         btnDl.disabled = false;
         if (r && r.ok) setStatus(r.viaPage ? 'Selesai — file masuk Downloads' : 'Mengunduh file…', 'ok');

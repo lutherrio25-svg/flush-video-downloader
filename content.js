@@ -168,6 +168,10 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
       try {
         const r = await fetch(msg.url, { credentials: 'include' });
         if (!r.ok) throw new Error('HTTP ' + r.status);
+        const ctype = (r.headers.get('content-type') || '').toLowerCase().split(';')[0].trim();
+        if (/^(text\/html|application\/json|text\/plain)/.test(ctype)) {
+          throw new Error(`sumber membalas ${ctype || 'tanpa content-type'} (bukan video) — coba buka halamannya sekali lalu ulangi`);
+        }
         const len = Number(r.headers.get('content-length') || 0);
         if (len > 400 * 1024 * 1024) throw new Error('file > 400 MB — pakai cara biasa');
         const blob = await r.blob();

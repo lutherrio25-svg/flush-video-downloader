@@ -609,7 +609,9 @@
 
   /** Ekstensi dari URL (trailing slash aman). Fallback: mime query -> mp4. */
   function extOf(u) {
-    const m = /\.([a-z0-9]{2,4})\/?(?:[?#]|$)/i.exec(String(u || ''));
+    // hanya ekstensi media yang dikenal — host seperti "*.video/x" jangan sampai
+    // dianggap ekstensi (dulu menghasilkan nama file ".video")
+    const m = /\.(mp4|m4v|webm|mkv|mov|avi|flv|ts|mp3|m4a|aac|ogg|oga|opus|wav|flac|m3u8|mpd|vtt)(?:[/?#]|$)/i.exec(String(u || ''));
     if (m) return m[1].toLowerCase();
     if (/[?&]mime=audio/i.test(String(u || ''))) return 'm4a';
     return 'mp4';

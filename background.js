@@ -333,14 +333,36 @@ function extractorHint(pageUrl) {
  *  3. host CDN beda dengan host halaman -> ambil lewat konteks halaman (Referer benar);
  *  4. ekstensi filename disesuaikan content-type asli.
  */
+/** URL halaman asli (Referer) — popup mengirimnya, kalau tidak ada ambil dari tab. */
+async function pageUrlOf(msg) {
+  if (msg.pageUrl && /^https?:/i.test(msg.pageUrl)) return msg.pageUrl;
+  if (msg.tabId != null && msg.tabId >= 0 && chrome.tabs && chrome.tabs.get) {
+    try {
+      const t = await chrome.tabs.get(msg.tabId);
+      if (t && /^https?:/i.test(t.url || '')) return t.url;
+    } catch (_) { /* tab hilang */ }
+  }
+  return msg.url;
+}
+
 async function smartDownload(msg) {
-  const pageUrl = msg.url; // URL halaman asli — dipakai sebagai Referer
+  const pageUrl = await pageUrlOf(msg); // URL halaman asli — dipakai sebagai Referer
   let url = msg.url;
   let resolvedFrom = null;
+  const hostOf = u => { try { return new URL(u).host; } catch { return ''; } };
+  const fromSource = msg.kind === 'video' || msg.kind === 'dash' || msg.kind === 'hls';
+
+  // Sumber yang sudah dikenali penyadap/popup: ambil lewat konteks halaman DULU.
+  // fetch di service worker tidak bisa menyetel Referer, dan CDN hotlink membalas
+  // HTML 403 — dulu itu disalahartikan sebagai "bukan file media".
+  if (fromSource && msg.tabId != null && msg.tabId >= 0 && hostOf(url) !== hostOf(pageUrl)) {
+    const viaPage = await downloadViaPage(msg.tabId, url, msg.filename);
+    if (viaPage && viaPage.ok) return { ok: true, viaPage: true, filename: msg.filename, resolvedFrom: pageUrl };
+  }
 
   // jangan probe untuk URL yang sudah jelas media
   const known = FLUSH_KIND_RE.test(url) || FLUSH_HINT_RE.test(url);
-  if (!known) {
+  if (!known && !fromSource) {
     const ct = await probeContentType(url);
     const isHtml = /text\/html|application\/xhtml/.test(ct) || (!extFromCt(ct) && !FLUSH_KIND_RE.test(url) && !FLUSH_HINT_RE.test(url) && /html|^$/i.test(ct));
     if (isHtml) {
@@ -360,11 +382,22 @@ async function smartDownload(msg) {
     }
   }
 
-  // pastikan URL akhir benar-benar media; kalau masih belum jelas, cek lagi
+  // pastikan URL akhir benar-benar media; kalau masih HTML, coba lewat halaman dulu
   if (!FLUSH_KIND_RE.test(url) && !FLUSH_HINT_RE.test(url)) {
     const ct = await probeContentType(url);
     if (/text\/html|application\/xhtml/.test(ct)) {
-      return { ok: false, error: 'URL hasil resolve masih HTML — situs ini kemungkinan butuh login/cookie.' };
+      let pageErr = '';
+      if (msg.tabId != null && msg.tabId >= 0) {
+        const viaPage = await downloadViaPage(msg.tabId, url, msg.filename);
+        if (viaPage && viaPage.ok) return { ok: true, viaPage: true, filename: msg.filename, resolvedFrom: pageUrl };
+        pageErr = String((viaPage && viaPage.error) || '');
+      }
+      // content script tidak bisa dipakai (bukan ditolak CDN) -> masih ada harapan
+      // lewat chrome.downloads; kalau CDN-nya sendiri yang menolak, jangan buat file HTML.
+      const noPage = /halaman tidak bisa dipakai|tidak ada jawaban/i.test(pageErr);
+      if (!noPage) {
+        return { ok: false, error: 'Sumber menolak permintaan langsung (403) — video butuh login/cookie atau hotlink dikunci.' };
+      }
     }
   }
 
