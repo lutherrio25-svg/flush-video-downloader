@@ -282,29 +282,98 @@
   };
   const SOCIAL_CDN_RE = /(?:video\.twimg\.com|twimg\.com|fbcdn\.net|cdninstagram\.com|tiktokcdn|\.tiktokv\.com|tiktok\.com\/video\/tos|dmcdn\.net|dailymotion\.com)/i;
 
+  /** Rentang semua objek/array JSON di teks (sudah unescape). Satu pindai
+   *  sadar-string (\" dan \\), supaya tahu objek mana yang MEMBUNGKUS posisi
+   *  URL media — identitas video cukup dicari di dalam objek itu, tidak mungkin
+   *  bocor ke entry video sebelah. */
+  function objectRanges(s) {
+    const stack = [], ranges = [];
+    let inStr = false;
+    for (let i = 0; i < s.length; i++) {
+      const ch = s[i];
+      if (inStr) {
+        if (ch === '\\') i++;
+        else if (ch === '"') inStr = false;
+        continue;
+      }
+      if (ch === '"') inStr = true;
+      else if (ch === '{' || ch === '[') stack.push(i);
+      else if (ch === '}' || ch === ']') { const st = stack.pop(); if (st != null) ranges.push([st, i]); }
+    }
+    return ranges;
+  }
+
+  /** Identitas video (videoId, poster, judul) untuk sumber pada posisi pos.
+   *  Naik rantai objek pembungkus dari yang terkecil sampai identitas ketemu:
+   *  URL media biasanya ada di objek anak (videoDeliveryLegacyFields, dst.),
+   *  sedangkan permalink_url / preferred_thumbnail / video_owner ada di objek
+   *  video induknya. */
+  function metaAt(s, pos, ranges) {
+    const enc = ranges.filter(r => r[0] < pos && pos < r[1]).sort((a, b) => (a[1] - a[0]) - (b[1] - b[0]));
+    const meta = {};
+    for (const [a, b] of enc) {
+      const win = s.slice(a, b + 1);
+      const off = a;
+      const nearest = (re) => {
+        let best = null, bestD = Infinity, m;
+        re.lastIndex = 0;
+        while ((m = re.exec(win))) {
+          const d = Math.abs((off + m.index) - pos);
+          if (d < bestD) { bestD = d; best = m; }
+        }
+        return best;
+      };
+      if (!meta.videoId) {
+        const per = nearest(/"permalink_url"\s*:\s*"([^"]+)"/g);
+        if (per) {
+          const idm = /(?:reel|videos?)\/(\d{6,25})|story_fbid=(\d{6,25})|\/(?:p|reel|reels|tv)\/([A-Za-z0-9_-]{5,24})|\/(?:status|statuses)\/(\d{6,25})/.exec(per[1]);
+          if (idm) meta.videoId = idm.slice(1).find(Boolean) || null;
+        }
+        if (!meta.videoId) {
+          const idm = nearest(/"(?:video_id|fetch_story_id|broadcast_id)"\s*:\s*"?(\d{6,25})"?/g)
+            || nearest(/"id"\s*:\s*"?(\d{6,25})"?/g);
+          if (idm) meta.videoId = idm[1];
+        }
+      }
+      if (!meta.poster) {
+        const th = nearest(/"(?:preferred_thumbnail|thumbnailImage|image|poster)"\s*:\s*\{[^{}]{0,400}?"(?:uri|url)"\s*:\s*"(https?:[^"]+?\.(?:jpe?g|png|webp)[^"]*)"/gi)
+          || nearest(/"(?:uri|url)"\s*:\s*"(https?:\/\/[^"]*scontent[^"]*?\.(?:jpe?g|png|webp)[^"]*)"/gi);
+        if (th) meta.poster = th[1];
+      }
+      if (!meta.title) {
+        const nm = nearest(/"video_owner"\s*:\s*\{[^{}]{0,300}?"name"\s*:\s*"([^"]{2,80})"/g);
+        if (nm) meta.title = nm[1];
+      }
+      if (meta.videoId && meta.poster && meta.title) break;
+    }
+    return meta;
+  }
+
   function parseSocial(html, base) {
     const out = [];
     const seen = new Set();
     const s = unescapeJson(html);
-    const add = (u, label) => {
+    const ranges = objectRanges(s);
+    const add = (u, label, pos) => {
       const url = normalizeUrl(u, base);
       if (!url || seen.has(url)) return;
       if (!MEDIA_ANY_RE.test(url) && !MEDIA_HINT_RE.test(url)) return;
       seen.add(url);
-      out.push({ url, label: label || labelFromUrl(url) || 'auto', kind: kindOf(url), from: 'social' });
+      const meta = (pos == null) ? {} : metaAt(s, pos, ranges);
+      out.push({ url, label: label || labelFromUrl(url) || 'auto', kind: kindOf(url), from: 'social', ...meta });
     };
     let m;
     // key JSON per platform (sudah di-unescape, jadi https://… utuh)
     const keyRe = new RegExp(SOCIAL_KEY_RE_SRC, 'g');
-    while ((m = keyRe.exec(s))) add(m[2], SOCIAL_KEY_LABEL[m[1]] || null);
+    while ((m = keyRe.exec(s))) add(m[2], SOCIAL_KEY_LABEL[m[1]] || null, m.index);
     // variants X: {"bitrate":…,"content_type":"video/mp4","url":"…"}
     const varRe = /"content_type"\s*:\s*"(?:video|application)[^"]*"\s*,\s*"url"\s*:\s*"([^"]+)"/g;
-    while ((m = varRe.exec(s))) add(m[1], null);
+    while ((m = varRe.exec(s))) add(m[1], null, m.index);
     // scan CDN yang dikenal (X, FB, IG/Threads, TikTok)
     const urlRe = /https?:\/\/[^'"<>\s\\]+/gi;
     while ((m = urlRe.exec(s))) {
       if (!SOCIAL_CDN_RE.test(m[0])) continue;
-      add(m[0], null);
+      add(m[0], null, m.index);
     }
     // Versi progresif HD dulu (bersuara, resolusi tertinggi), baru SD, baru sisanya —
     // supaya unduhan default tidak jatuh ke file kecil.

@@ -242,6 +242,9 @@ function badgeClass(s) {
 }
 
 function videoTitle(s) {
+  // Judul per video (dari JSON situs, mis. video_owner Facebook) menang atas
+  // judul halaman — supaya kartu tidak semua kembar di feed Reels/Stories.
+  if (s && s.title && String(s.title).trim()) return String(s.title).trim();
   const t = (PAGE.title || '').trim();
   if (t) return t;
   try {
@@ -250,16 +253,18 @@ function videoTitle(s) {
   } catch { return 'Video'; }
 }
 
-/** Thumbnail preview: og:image halaman; fallback kotak FLUSH. Klik = putar preview. */
+/** Thumbnail preview: thumbnail per video (dari JSON situs) > og:image halaman;
+ *  fallback kotak FLUSH. Klik = putar preview. */
 function thumbEl(getS) {
   const wrap = el('div', 'thumb');
   wrap.title = 'Putar preview (cek video + suara)';
+  const src0 = typeof getS === 'function' ? getS() : getS;
   wrap.onclick = ev => {
     if (ev && ev.stopPropagation) ev.stopPropagation();
     const s = typeof getS === 'function' ? getS() : getS;
     if (s) openPlayer(s);
   };
-  const src = PAGE.thumb;
+  const src = (src0 && src0.poster) || PAGE.thumb;
   if (src) {
     const img = document.createElement('img');
     img.src = src;
