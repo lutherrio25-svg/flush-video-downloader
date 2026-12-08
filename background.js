@@ -463,6 +463,33 @@ async function pageUrlOf(msg) {
   return msg.url;
 }
 
+/** Bilibili: player memakai DASH (.m4s) yang video-saja dan kerap membalas 403
+ *  untuk GET biasa. Halaman yang sama menyediakan MP4 utuh (ada suara) lewat
+ *  playurl resmi — dipanggil dari dalam browser, tanpa proses/script luar. */
+async function resolveBilibiliMp4(pageUrl) {
+  const m = /(BV[0-9A-Za-z]{10})/.exec(String(pageUrl || ''));
+  if (!m) return null;
+  const bvid = m[1];
+  const rule = await addOriginRefererRule('https://api.bilibili.com', pageUrl, 120000);
+  try {
+    const vj = await (await fetch(`https://api.bilibili.com/x/web-interface/view?bvid=${bvid}`, { credentials: 'include' })).json().catch(() => null);
+    const cid = vj && vj.data && vj.data.cid;
+    if (!cid) return null;
+    for (const qn of [120, 112, 80, 64]) {
+      const r = await fetch(
+        `https://api.bilibili.com/x/player/playurl?bvid=${bvid}&cid=${cid}&fnval=1&qn=${qn}&fnver=0&fourk=1`,
+        { credentials: 'include' }
+      );
+      const j = await r.json().catch(() => null);
+      if (!j || j.code !== 0 || !j.data || !Array.isArray(j.data.durl) || !j.data.durl.length) continue;
+      const d = j.data.durl[0];
+      if (!d || !d.url) continue;
+      return { url: String(d.url), backup: (d.backup_url || [])[0] || '', quality: j.data.quality || 0, size: d.size || 0, bvid };
+    }
+  } catch (_) { /* jatuh ke jalur umum */ }
+  return null;
+}
+
 async function smartDownload(msg) {
   const pageUrl = await pageUrlOf(msg); // URL halaman asli — dipakai sebagai Referer
   let url = msg.url;
@@ -482,6 +509,21 @@ async function smartDownload(msg) {
   }
   if (msg.kind === 'dash' || /\.mpd(?:[?#]|$)/i.test(String(url))) {
     return { ok: false, error: 'Aliran DASH (.mpd) tidak didukung: manifest-nya memecah video jadi segmen terpisah tanpa indeks yang bisa digabung aman di browser.' };
+  }
+
+  // Bilibili: lompati m4s video-saja -> MP4 utuh (video+suara) dari playurl resmi.
+  if (fromSource && /(^|\.)bilibili\.com$/i.test(hostOf(pageUrl).replace(/:\d+$/, ''))) {
+    const bili = await resolveBilibiliMp4(pageUrl);
+    if (bili && bili.url) {
+      const got = await fetchViaExtension(bili.url, pageUrl, msg.filename);
+      if (got && got.ok && got.blobUrl) {
+        revokeBlobSoon(got.blobUrl);
+        return {
+          ok: true, viaExtension: true, bilibili: true, quality: bili.quality,
+          filename: got.filename || msg.filename, size: got.size, resolvedFrom: pageUrl,
+        };
+      }
+    }
   }
 
   // Sumber yang sudah dikenali penyadap/popup: ambil lewat konteks halaman DULU.

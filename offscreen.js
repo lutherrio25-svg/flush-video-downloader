@@ -30,8 +30,16 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     (async () => {
       try {
         let r = null, lastErr = '';
-        for (const cred of ['omit', 'include']) {
-          const resp = await fetch(msg.url, { cache: 'no-store', credentials: cred });
+        // Sebagian CDN (Bilibili DASH) menolak GET tanpa Range: permintaan
+        // pertama 403, tetapi 206 begitu ada header Range.
+        const tries = [
+          { credentials: 'omit' },
+          { credentials: 'include' },
+          { credentials: 'omit', headers: { Range: 'bytes=0-' } },
+          { credentials: 'include', headers: { Range: 'bytes=0-' } },
+        ];
+        for (const opt of tries) {
+          const resp = await fetch(msg.url, { cache: 'no-store', ...opt });
           if (resp.ok) { r = resp; break; }
           lastErr = 'HTTP ' + resp.status;
           if (!/^HTTP 40[13]$/.test(lastErr)) break;
