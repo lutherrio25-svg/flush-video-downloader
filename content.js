@@ -160,10 +160,21 @@ function collectFast() {
   };
 }
 
+/** Situs menolak halaman ini di tingkat jaringan (Bilibili: 错误号 412).
+ *  Tidak ada media yang bisa diambil sampai blokirnya turun. */
+function pageBlocked412() {
+  try {
+    const host = location.hostname || '';
+    if (!/bilibili\.com$/i.test(host)) return false;
+    const text = (document.body && document.body.innerText) || '';
+    return /错误号[:：]\s*412/.test(text) || /security control policy/i.test(text);
+  } catch (_) { return false; }
+}
+
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   // Ambil file media dari konteks halaman: fetch di sini otomatis membawa Referer halaman,
   // jadi CDN yang menolak hotlink (mis. overfetch.video) tetap melayani.
-  if (msg && msg.type === 'FLUSH_FETCH_BLOB') {
+  if (msg && msg.type === 'FLUSH_PAGE_INFO') {
     (async () => {
       try {
         const r = await fetch(msg.url, { credentials: 'include' });
@@ -194,14 +205,18 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   }
 
   if (!msg || msg.type !== 'FLUSH_GET_SOURCES') return;
+  const withBlocked = r => {
+    if (r && (!r.sources || !r.sources.length) && pageBlocked412()) return { ...r, blocked412: true };
+    return r;
+  };
   let done = false;
   const finish = resp => {
     if (done) return;
     done = true;
     sendResponse(resp);
   };
-  setTimeout(() => finish(collectFast()), COLLECT_BUDGET_MS); // jaring pengaman anti-macet
-  (async () => { try { finish(await collect()); } catch (e) { finish({ ok: false, error: String((e && e.message) || e) }); } })();
+  setTimeout(() => finish(withBlocked(collectFast())), COLLECT_BUDGET_MS); // jaring pengaman anti-macet
+  (async () => { try { finish(withBlocked(await collect())); } catch (e) { finish({ ok: false, error: String((e && e.message) || e) }); } })();
   return true; // async
 });
 

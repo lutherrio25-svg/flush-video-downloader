@@ -102,7 +102,13 @@ function renderAll(resp, note) {
   if (groupsStream.length) parts.push(`${groupsStream.length} streaming`);
   if (total) parts.push(`${total} sumber`);
   const sum = cards ? parts.join(' · ') + suffix : null;
-  setStatus(sum || emptyHint(), sum ? 'ok' : 'err');
+  if (!cards && resp.blocked412) {
+    // Situs menolak halaman ini sendiri (bukan ekstensi): tidak ada yang bisa diunduh
+    // sampai blokirnya turun. Jangan menyuruh "putar video" — videonya tak pernah dimuat.
+    setStatus('Bilibili menolak halaman ini (HTTP 412 — kontrol keamanan situs, per IP/jaringan). Tunggu ±30–60 menit atau ganti jaringan, lalu muat ulang halaman. Bukan masalah ekstensi.', 'err');
+  } else {
+    setStatus(sum || emptyHint(), sum ? 'ok' : 'err');
+  }
   $('#count').textContent = groupsStream.length ? `${cards} media` : `${cards} video`;
   saveHistory(cards);
 }
