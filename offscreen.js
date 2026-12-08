@@ -7,6 +7,8 @@
  * Fetch di halaman ekstensi = origin ekstensi + host_permissions -> bebas CORS.
  */
 const MAX_TOTAL_BYTES = 900 * 1024 * 1024; // guard: 900 MB
+const MAX_SINGLE_BYTES = 512 * 1024 * 1024; // guard file tunggal (blob di memori)
+const BLOBS = new Map(); // blobUrl -> waktu dibuat (untuk revoke)
 
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (!msg || msg.flush !== 'offscreen') return;
@@ -17,6 +19,58 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
       catch (e) { sendResponse({ ok: false, error: String((e && e.message) || e) }); }
     })();
     return true; // async
+  }
+
+  // Ambil satu file media lintas-origin dari origin ekstensi (bebas CORS karena
+  // host_permissions) lalu jadikan blob URL. Header Referer disuntik background
+  // lewat aturan DNR — fetch tidak boleh menyetel Referer sendiri.
+  if (msg.type === 'FLUSH_BLOB_FETCH') {
+    (async () => {
+      try {
+        let r = null, lastErr = '';
+        // tanpa cookie dulu (kebanyakan CDN cukup Referer), lalu dengan cookie
+        for (const cred of ['omit', 'include']) {
+          const resp = await fetch(msg.url, { cache: 'no-store', credentials: cred });
+          if (resp.ok) { r = resp; break; }
+          lastErr = 'HTTP ' + resp.status;
+          if (!/^HTTP 40[13]$/.test(lastErr)) break; // 403/401 saja yang layak dicoba ulang
+        }
+        if (!r) throw new Error(lastErr || 'gagal mengambil file');
+        const ctype = (r.headers.get('content-type') || '').toLowerCase().split(';')[0].trim();
+        if (/^(text\/html|application\/json|text\/plain)/.test(ctype)) {
+          throw new Error('sumber membalas ' + (ctype || 'tanpa content-type') + ' (bukan video)');
+        }
+        const len = Number(r.headers.get('content-length') || 0);
+        if (len > MAX_SINGLE_BYTES) throw new Error(`file ${(len / 1048576).toFixed(0)} MB > batas ${MAX_SINGLE_BYTES / 1048576} MB`);
+        const blob = await r.blob();
+        if (!blob.size) throw new Error('isi kosong');
+        const blobUrl = URL.createObjectURL(blob);
+        BLOBS.set(blobUrl, Date.now());
+        // Unduhan dipicu DARI dokumen ini: anchor + atribut download. Blob URL
+        // milik dokumen offscreen tidak bisa diselamatkan chrome.downloads dari
+        // service worker (FILE_FAILED), jadi klik anchor di sini.
+        const name = String(msg.filename || 'video.mp4').replace(/[\\/:*?"<>|]+/g, '_');
+        const a = document.createElement('a');
+        a.href = blobUrl;
+        a.download = name;
+        a.rel = 'noopener';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        sendResponse({ ok: true, blobUrl, size: blob.size, type: blob.type, filename: name });
+      } catch (e) {
+        sendResponse({ ok: false, error: String((e && e.message) || e) });
+      }
+    })();
+    return true;
+  }
+
+  if (msg.type === 'FLUSH_BLOB_REVOKE') {
+    if (msg.blobUrl) {
+      try { URL.revokeObjectURL(msg.blobUrl); } catch (_) {}
+      BLOBS.delete(msg.blobUrl);
+    }
+    return;
   }
 });
 

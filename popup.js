@@ -290,7 +290,7 @@ function directRow(list) {
       { flush: 'background', type: 'FLUSH_DOWNLOAD', url: cur.url, pageUrl: PAGE.href, kind: cur.kind, label: cur.label, title: PAGE.title, tabId: tab && tab.id, filename: FLUSH.safeFilename(PAGE.title, cur.label, FLUSH.extOf(cur.url)) },
       r => {
         btnDl.disabled = false;
-        if (r && r.ok) setStatus(r.viaPage ? 'Selesai — file masuk Downloads' : 'Mengunduh file…', 'ok');
+        if (r && r.ok) setStatus((r.viaPage || r.viaExtension) ? 'Selesai — file masuk Downloads' : 'Mengunduh file…', 'ok');
         else { setStatus('Gagal: ' + ((r && r.error) || 'unknown'), 'err'); btnDl.textContent = 'Gagal'; }
         setTimeout(() => { btnDl.textContent = 'Unduh'; }, 2500);
       }

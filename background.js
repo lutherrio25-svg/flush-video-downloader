@@ -261,9 +261,78 @@ try {
 } catch (_) { /* mock/lingkungan tanpa downloads API */ }
 
 async function startDownload(url, filename, opts = {}) {
-  const id = await chrome.downloads.download({ url, filename, saveAs: !!opts.saveAs });
+  // DownloadOptions tidak punya properti referrer (hanya url/filename/headers/…),
+  // jadi Referer dipasang lewat aturan DNR yang dibiarkan hidup selama unduhan.
+  if (opts.referrer) await addRefererRule(url, opts.referrer, opts.refererMs || 180000);
+  const o = { url, filename, saveAs: !!opts.saveAs };
+  const id = await chrome.downloads.download(o);
   if (opts.tabId != null && opts.tabId >= 0) pendingDl.set(id, { tabId: opts.tabId, url, filename });
   return id;
+}
+
+// ---------- ambil lintas-origin dari origin ekstensi + Referer via DNR ----------
+// fetch tidak boleh menyetel header Referer, dan CDN hotlink menolak 403 tanpa
+// Referer. Solusi MV3: aturan DNR sesi yang menyuntik Referer, lalu fetch dari
+// dokumen offscreen (origin ekstensi + host_permissions = bebas CORS).
+const DNR_RESOURCE_TYPES = ['xmlhttprequest', 'media', 'other', 'object', 'sub_frame'];
+let dnrSeq = 4000;
+
+async function withReferer(url, referer, fn) {
+  const id = await addRefererRule(url, referer);
+  try {
+    return await fn();
+  } finally {
+    if (id != null) {
+      try { await chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: [id] }); } catch (_) {}
+    }
+  }
+}
+
+/** Pasang aturan DNR yang menyuntik Referer untuk satu URL. Kembalikan id atau null. */
+async function addRefererRule(url, referer, ttlMs = 0) {
+  const dnr = chrome.declarativeNetRequest;
+  if (!dnr || !dnr.updateSessionRules) return null;
+  const id = ++dnrSeq;
+  try {
+    await dnr.updateSessionRules({
+      addRules: [{
+        id,
+        priority: 1,
+        action: {
+          type: 'modifyHeaders',
+          requestHeaders: [{ header: 'referer', operation: 'set', value: referer }],
+        },
+        condition: { urlFilter: '|' + url + '|', resourceTypes: DNR_RESOURCE_TYPES },
+      }],
+    });
+  } catch (_) {
+    return null; // DNR menolak (izin/URL aneh) -> jalan tanpa Referer
+  }
+  if (ttlMs > 0) {
+    setTimeout(() => {
+      try { chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: [id] }).catch(() => {}); } catch (_) {}
+    }, ttlMs);
+  }
+  return id;
+}
+
+/** Unduh lewat dokumen offscreen: isi file diverifikasi dulu (bukan HTML), lalu blob. */
+async function fetchViaExtension(url, pageUrl, filename) {
+  await ensureOffscreen();
+  return await withReferer(url, pageUrl, async () => {
+    try {
+      const r = await chrome.runtime.sendMessage({ flush: 'offscreen', type: 'FLUSH_BLOB_FETCH', url, filename });
+      return r || { ok: false, error: 'offscreen tidak menjawab' };
+    } catch (e) {
+      return { ok: false, error: 'offscreen gagal: ' + String((e && e.message) || e) };
+    }
+  });
+}
+
+function revokeBlobSoon(blobUrl) {
+  setTimeout(() => {
+    try { chrome.runtime.sendMessage({ flush: 'offscreen', type: 'FLUSH_BLOB_REVOKE', blobUrl }).catch(() => {}); } catch (_) {}
+  }, 90_000);
 }
 
 // ---------- smart download: probe content-type dulu, anti "download jadi html" ----------
@@ -356,8 +425,31 @@ async function smartDownload(msg) {
   // fetch di service worker tidak bisa menyetel Referer, dan CDN hotlink membalas
   // HTML 403 — dulu itu disalahartikan sebagai "bukan file media".
   if (fromSource && msg.tabId != null && msg.tabId >= 0 && hostOf(url) !== hostOf(pageUrl)) {
+    // 1) jalur pasti: fetch dari origin ekstensi (bebas CORS) + Referer via DNR,
+    //    isi diverifikasi dulu supaya tidak ada "video.mp4" berisi HTML 403.
+    const extFetch = await fetchViaExtension(url, pageUrl, msg.filename);
+    if (extFetch && extFetch.ok && extFetch.blobUrl) {
+      // unduhan sudah dipicu dari dokumen offscreen (anchor + download)
+      revokeBlobSoon(extFetch.blobUrl);
+      return { ok: true, viaExtension: true, filename: extFetch.filename || msg.filename, size: extFetch.size, resolvedFrom: pageUrl };
+    }
+    const because = String((extFetch && extFetch.error) || '');
+    // CDN benar-benar menolak (HTTP 4xx/5xx atau balas HTML) -> jangan simpan file palsu
+    if (/HTTP \d{3}|bukan video|halaman HTML/i.test(because)) {
+      return {
+        ok: false,
+        error: `Sumber menolak unduhan lintas-host (${because}). Putar videonya sekali di halaman lalu ulangi; kalau tetap gagal, file ini memang dikunci hotlink.`,
+      };
+    }
+    // 2) unduhan native + properti referrer (streaming, tanpa batas memori)
+    try {
+      const id = await startDownload(url, msg.filename, { saveAs: !!msg.saveAs, tabId: msg.tabId, referrer: pageUrl });
+      return { ok: true, id, viaReferrer: true, filename: msg.filename, resolvedFrom: pageUrl };
+    } catch (_) { /* lanjut ke konteks halaman */ }
+    // 3) terakhir: konteks halaman (hanya jalan kalau CDN mengizinkan CORS)
     const viaPage = await downloadViaPage(msg.tabId, url, msg.filename);
     if (viaPage && viaPage.ok) return { ok: true, viaPage: true, filename: msg.filename, resolvedFrom: pageUrl };
+    return { ok: false, error: `Unduhan gagal: ${because || (viaPage && viaPage.error) || 'tidak diketahui'}` };
   }
 
   // jangan probe untuk URL yang sudah jelas media
