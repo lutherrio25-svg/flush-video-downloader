@@ -53,6 +53,9 @@ const FLUSH_KIND_RE = /\.(mp4|m4v|webm|mkv|mov|mp3|m4a|aac|ogg|opus|wav|flac|m3u
 const FLUSH_HINT_RE = /\/videoplayback\b|\/get_file\/|\/video\/tos\/|[?&](?:mime|type)=(?:video|audio)|\/manifest\/(?:dash|hls)\b/i;
 
 function netKind(ct, u) {
+  // fbcdn memecah satu video menjadi potongan byte-range: itu fragmen DASH,
+  // bukan file utuh — jangan pernah ditawarkan sebagai video (hasilnya rusak).
+  if (/fbcdn\.net/i.test(u) && /[?&]byte(?:start|end)=/i.test(u)) return 'seg';
   if (/mpegurl|\.m3u8/i.test(ct + u)) return 'hls';
   if (/dash\+xml|\.mpd/i.test(ct + u)) return 'dash';
   if (/^audio\//.test(ct) || /\.(mp3|m4a|aac|ogg|opus|wav|flac)/i.test(u)) return 'audio';

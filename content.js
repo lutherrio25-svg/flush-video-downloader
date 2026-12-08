@@ -109,7 +109,9 @@ async function getNetworkItems() {
 
 async function collect() {
   const base = location.href;
-  const html = await fetchPageHtml();
+  // fetch() bisa mengembalikan versi halaman yang berbeda (login wall / versi
+  // server) sementara JSON media ada di DOM yang sudah dirender. Pindai keduanya.
+  const html = [(await fetchPageHtml()) || '', safeOuter()].join('\n');
   const subs = FLUSH.parseSubtitles(html, document, base);
   const network = await getNetworkItems();
   const merged = FLUSH.gather(html, document, base, [...hookExtraItems(), ...network]);

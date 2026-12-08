@@ -34,10 +34,11 @@
 
   /** Batal-escape JSON inline (\u0026 -> &, \/ -> /) supaya regex tidak terpotong. */
   function unescapeJson(s) {
+    // Satu aturan generik: \uXXXX -> karakter aslinya. Penting untuk Facebook,
+    // yang menulis '%' sebagai \u0025 dan '&' sebagai \u0026 — dengan aturan
+    // lama URL-nya rusak sehingga tidak pernah masuk daftar sumber.
     return String(s || '')
-      .replace(/\\u0026/gi, '&')
-      .replace(/\\u003d/gi, '=')
-      .replace(/\\u002f/gi, '/')
+      .replace(/\\u([0-9a-f]{4})/gi, (_m, h) => String.fromCharCode(parseInt(h, 16)))
       .replace(/\\\//g, '/');
   }
 
@@ -62,6 +63,9 @@
 
   /** Kategori: video | audio | hls | dash | sub | other — sadar mime=/videoplayback tanpa ekstensi. */
   function kindOf(u) {
+    // Facebook memecah satu video jadi potongan byte-range (.mp4?bytestart=0&byteend=955).
+    // Itu fragmen DASH, bukan file utuh — jangan pernah ditawari sebagai video.
+    if (/[?&]byte(?:start|end)=/i.test(u) && /fbcdn\.net/i.test(u)) return 'seg';
     if (HLS_RE.test(u)) return 'hls';
     if (DASH_RE.test(u)) return 'dash';
     if (SEG_RE.test(u)) return 'seg';
@@ -302,6 +306,10 @@
       if (!SOCIAL_CDN_RE.test(m[0])) continue;
       add(m[0], null);
     }
+    // Versi progresif HD dulu (bersuara, resolusi tertinggi), baru SD, baru sisanya —
+    // supaya unduhan default tidak jatuh ke file kecil.
+    const prio = s => (s.label === 'hd' ? 0 : s.label === 'sd' ? 1 : 2);
+    out.sort((a, b) => prio(a) - prio(b));
     return out;
   }
 
@@ -424,7 +432,9 @@
     }
     const arr = [...byUrl.values()];
     const rank = s => ({ video: 0, audio: 1, hls: 2, dash: 3, sub: 4, seg: 5, other: 6 })[s.kind] ?? 7;
-    arr.sort((a, b) => rank(a) - rank(b));
+    // dalam kelompok video: HD (progresif, bersuara) di atas SD, baru sisanya
+    const lprio = s => (s.label === 'hd' ? 0 : s.label === 'sd' ? 1 : 2);
+    arr.sort((a, b) => rank(a) - rank(b) || lprio(a) - lprio(b));
     return arr;
   }
 

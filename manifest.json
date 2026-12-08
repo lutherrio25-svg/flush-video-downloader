@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Flush Video Downloader",
-  "version": "2.5.10",
+  "version": "2.5.11",
   "description": "Deteksi & unduh video (MP4/WebM/HLS/DASH) dari hampir semua situs. Tanpa batas, tanpa bayar.",
   "permissions": [
     "scripting",
