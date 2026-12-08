@@ -95,4 +95,6 @@ Tidak ada akun, iklan, analytics, atau upload ke server mana pun. Ekstensi hanya
 
 ## Lisensi
 
-MIT — silakan pakai, ubah, dan sebarkan.
+MIT — © 2026 **STAR Corps Bks**. Lihat file [LICENSE](LICENSE).
+
+Silakan pakai, ubah, dan sebarkan — sertakan pemberitahuan hak cipta.

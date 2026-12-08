@@ -1,3 +1,4 @@
+/* FLUSH Video Downloader © 2026 STAR Corps Bks */
 /**
  * background.js — service worker MV3:
  *  1. webRequest observer: catat URL media per tab (deteksi level network)

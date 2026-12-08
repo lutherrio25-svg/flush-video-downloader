@@ -1,3 +1,4 @@
+/* FLUSH Video Downloader © 2026 STAR Corps Bks */
 /**
  * pagehook.js — MAIN world (halaman asli, bukan isolated).
  * Intercept fetch/XHR + scan performance resources untuk menangkap URL media

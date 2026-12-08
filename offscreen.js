@@ -1,3 +1,4 @@
+/* FLUSH Video Downloader © 2026 STAR Corps Bks */
 /**
  * offscreen.js — dokumen offscreen (reason: BLOBS).
  * Tugas: ambil file media / rakit segmen HLS jadi satu Blob, lalu PICUL unduhannya

@@ -1,3 +1,4 @@
+/* FLUSH Video Downloader © 2026 STAR Corps Bks */
 /**
  * popup.js — UI v3 "Flush Video Downloader": kartu video (thumbnail, chip jenis +
  * resolusi, judul, host), preview bersuara, unduh/salin per kartu. Semua di browser,

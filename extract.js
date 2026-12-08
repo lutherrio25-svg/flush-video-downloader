@@ -1,3 +1,4 @@
+/* FLUSH Video Downloader © 2026 STAR Corps Bks */
 /**
  * extract.js — pustaka murni deteksi & parsing media (dipakai content script,
  * popup, offscreen, background SW, dan test Node).

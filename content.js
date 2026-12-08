@@ -1,3 +1,4 @@
+/* FLUSH Video Downloader © 2026 STAR Corps Bks */
 /**
  * content.js — jembatan popup/background <-> halaman (isolated world).
  *  - kumpulkan sumber: HTML segar + DOM + pagehook (MAIN world) + network (background)
