@@ -159,6 +159,7 @@ footer {
 }
 .chip { color: #b6b2c1; }
 .chip.host { color: #a09caf; }
+.chip.q { color: var(--accent-2); border-color: #3a2a22; }
 .badge.seg { background: #444; }
 .badge.dash { background: #2f7d8c; }
 .card-actions {

@@ -82,18 +82,29 @@ function renderAll(resp, note) {
   $('#page-title').textContent = resp.title || resp.href;
   $('#page-title').title = resp.title || resp.href;
 
-  // HANYA video: kind video / hls / dash. Audio, subtitle, segmen, other disembunyikan.
-  const vids = (resp.sources || []).filter(s => s.kind === 'video' || s.kind === 'hls' || s.kind === 'dash');
+  // HANYA video: kind video / hls / dash. Audio, subtitle, segmen, other, dan aset UI disembunyikan.
+  const vids = (resp.sources || []).filter(s =>
+    (s.kind === 'video' || s.kind === 'hls' || s.kind === 'dash') && !isUiAsset(s.url));
   const direct = vids.filter(s => s.kind === 'video').sort((a, b) => resRank(b) - resRank(a));
   const stream = vids.filter(s => s.kind === 'hls' || s.kind === 'dash').sort((a, b) => resRank(b) - resRank(a));
 
-  renderGroups(direct, stream);
+  // Satu kartu = satu VIDEO (varian resolusi/CDN-nya masuk picker), bukan semua video dilebur.
+  const groupsDirect = groupByVideo(direct);
+  const groupsStream = groupByVideo(stream);
+  renderGroups(groupsDirect, groupsStream);
+
+  const cards = groupsDirect.length + groupsStream.length;
   const total = vids.length;
   let suffix = resp.partial ? ' (parsial)' : '';
   if (note) suffix += ' — ' + note;
-  setStatus(total ? `${total} video terdeteksi${suffix}` : emptyHint(), total ? 'ok' : 'err');
-  $('#count').textContent = `${total} video`;
-  saveHistory(total);
+  const parts = [];
+  if (groupsDirect.length) parts.push(`${groupsDirect.length} video`);
+  if (groupsStream.length) parts.push(`${groupsStream.length} streaming`);
+  if (total) parts.push(`${total} sumber`);
+  const sum = cards ? parts.join(' · ') + suffix : null;
+  setStatus(sum || emptyHint(), sum ? 'ok' : 'err');
+  $('#count').textContent = `${cards} video`;
+  saveHistory(cards);
 }
 
 // Situs yang videonya dikunci tanda tangan/token: jelaskan apa adanya, tanpa pesan generik.
@@ -109,16 +120,64 @@ function emptyHint() {
     ['x.com', 'X/Twitter'], ['twitter.com', 'X/Twitter'],
   ];
   const hit = map.find(([d]) => host === d || host.endsWith('.' + d));
-  if (hit) return `${hit[1]}: video dikunci signature/token dan tidak bisa diambil dari browser — login pun tidak menolong. Putar videonya sekali, lalu pindai ulang.`;
+  if (hit) {
+    const lock = hit[1] === 'YouTube' ? ' (video YouTube juga dikunci signature/PO token, jadi tetap tidak bisa diambil dari browser)' : '';
+    return `${hit[1]}: belum ada video terdeteksi — putar videonya sekali supaya player memuat, lalu tekan pindai ulang${lock}.`;
+  }
   return 'Tidak ada video terdeteksi';
 }
 
-function renderGroups(direct, stream) {
+/** Animasi/aset antarmuka CDN (mis. playback1.mp4 milik player TikTok) bukan video halaman. */
+function isUiAsset(url) {
+  try {
+    const u = new URL(url);
+    if (/(?:^|\.)ttwstatic\.com$/i.test(u.hostname) && /\.(mp4|webm|mov|m4v)$/i.test(u.pathname)) return true;
+    if (/\/(?:webapp|_static|chunk|assets)\/.*\.(?:mp4|webm)$/i.test(u.pathname) && /(?:static|assets|cdn)\./i.test(u.hostname)) return true;
+    return false;
+  } catch { return false; }
+}
+
+/** Kunci identitas video: path tanpa penanda kualitas/ekstensi.
+ *  Semua varian CDN dari satu video -> kunci sama; video berbeda -> kunci beda. */
+function videoKey(s) {
+  let u;
+  try { u = new URL(s.url); } catch { return String(s.url || ''); }
+  if (typeof s.videoId === 'string' && s.videoId) return 'id:' + s.videoId;
+  if (typeof s.id === 'string' && s.id) return 'id:' + s.id;
+  let path = u.pathname
+    .replace(/\.(mp4|webm|mov|m4v|mkv|flv|ts|m4s)$/i, '')
+    .replace(/[._/-](2160|1440|1080|720|540|480|360|240|hd|sd|fhd|uhd|hq|lq)(?=[._/-]|$)/gi, '')
+    .replace(/\/{2,}/g, '/')
+    .replace(/\/+$/, '');
+  // parameter yang benar-benar menandai video (bukan kualitas/bitrate)
+  for (const key of ['id', 'video_id', 'vid', 'item_id', 'media_id']) {
+    const v = u.searchParams.get(key);
+    if (v) path += '#' + key + '=' + v;
+  }
+  return path.toLowerCase();
+}
+
+/** Kelompokkan sumber per video; tiap grup diurutkan resolusi tertinggi dulu. */
+function groupByVideo(list) {
+  const map = new Map();
+  for (const s of list) {
+    const k = videoKey(s);
+    if (!map.has(k)) map.set(k, []);
+    map.get(k).push(s);
+  }
+  const groups = [...map.values()].map(g => g.sort((a, b) => resRank(b) - resRank(a)));
+  groups.sort((a, b) => resRank(b[0]) - resRank(a[0]));
+  return groups;
+}
+
+function renderGroups(groupsDirect, groupsStream) {
   const list = $('#list');
   list.innerHTML = '';
+  const nDirect = groupsDirect.length;
+  const nAll = nDirect + groupsStream.length;
 
-  group(list, `Video (${direct.length})`, direct.length ? [directRow(direct)] : []);
-  group(list, `Streaming (${stream.length})`, stream.map(s => streamRow(s)));
+  group(list, `Video (${nDirect})`, groupsDirect.map((g, i) => directRow(g, i, nAll)));
+  group(list, `Streaming (${groupsStream.length})`, groupsStream.map((g, i) => streamRow(g[0], nDirect + i, nAll)));
 }
 
 function group(parent, title, rows) {
@@ -199,6 +258,7 @@ function cardHead(s, isSource, getter) {
   const head = el('div', 'card-head', thumbEl(getter || (() => s)),
     el('div', 'info', titleEl, chips));
   head._chips = chips;
+  head._title = titleEl;
   return head;
 }
 
@@ -271,13 +331,22 @@ function attachResPicker(head, items, getCur, onPick) {
   return { paint };
 }
 
-/** Satu kartu untuk semua video langsung; resolusi dipilih dari downnav. */
-function directRow(list) {
+/** Halaman dengan banyak video: beri nomor urut supaya kartunya bisa dibedakan. */
+function tagTitle(head, idx, url) {
+  const t = head._title || head.querySelector('.title');
+  if (!t) return;
+  t.textContent = `${t.textContent} · ${idx + 1}`;
+  t.title = url;
+}
+
+/** Satu kartu untuk satu video; varian resolusinya dipilih dari picker. */
+function directRow(list, idx = 0, total = 1) {
   const li = document.createElement('li');
   li.className = 'item card';
   let cur = list[0];
 
   const head = cardHead(cur, false, () => cur);
+  if (total > 1) tagTitle(head, idx, cur.url);
   head.querySelector('.info').onclick = () => li.classList.toggle('open');
 
   const actions = el('div', 'card-actions');
@@ -300,22 +369,24 @@ function directRow(list) {
   btnCopy.onclick = () => copyUrl(cur.url, btnCopy);
 
   const urlEl = el('div', 'url', cur.url);
-  attachResPicker(head, list, () => cur, v => {
+  const picker = attachResPicker(head, list, () => cur, v => {
     cur = v;
     urlEl.textContent = v.url;
     btnDl.title = 'Unduh ' + resLabel(v, 0);
   });
+  if (!picker && cur.label && cur.label !== 'auto') head._chips.append(el('span', 'chip q', cur.label));
   actions.append(btnDl, btnCopy);
   li.append(head, actions, urlEl);
   return li;
 }
 
-function streamRow(s) {
+function streamRow(s, idx = 0, total = 1) {
   const li = document.createElement('li');
   li.className = 'item card';
   let cur = s;
 
   const head = cardHead(s, false, () => cur);
+  if (total > 1) tagTitle(head, idx, s.url);
   head.querySelector('.info').onclick = () => li.classList.toggle('open');
 
   const actions = el('div', 'card-actions');
