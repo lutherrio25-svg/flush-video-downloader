@@ -465,29 +465,45 @@ async function pageUrlOf(msg) {
 
 /** Bilibili: player memakai DASH (.m4s) yang video-saja dan kerap membalas 403
  *  untuk GET biasa. Halaman yang sama menyediakan MP4 utuh (ada suara) lewat
- *  playurl resmi — dipanggil dari dalam browser, tanpa proses/script luar. */
-async function resolveBilibiliMp4(pageUrl) {
+ *  playurl resmi. Panggilannya dijalankan DI DALAM halaman (MAIN world) supaya
+ *  header asal-usulnya bilibili.com — permintaan dari origin ekstensi ditolak
+ *  WAF Bilibili dengan HTTP 412. Satu permintaan saja, tanpa percobaan berulang. */
+async function resolveBilibiliMp4(pageUrl, tabId) {
   const m = /(BV[0-9A-Za-z]{10})/.exec(String(pageUrl || ''));
-  if (!m) return null;
+  if (!m || tabId == null || tabId < 0) return null;
+  if (!chrome.scripting || !chrome.scripting.executeScript) return null;
   const bvid = m[1];
-  const rule = await addOriginRefererRule('https://api.bilibili.com', pageUrl, 120000);
   try {
-    const vj = await (await fetch(`https://api.bilibili.com/x/web-interface/view?bvid=${bvid}`, { credentials: 'include' })).json().catch(() => null);
-    const cid = vj && vj.data && vj.data.cid;
-    if (!cid) return null;
-    for (const qn of [120, 112, 80, 64]) {
-      const r = await fetch(
-        `https://api.bilibili.com/x/player/playurl?bvid=${bvid}&cid=${cid}&fnval=1&qn=${qn}&fnver=0&fourk=1`,
-        { credentials: 'include' }
-      );
-      const j = await r.json().catch(() => null);
-      if (!j || j.code !== 0 || !j.data || !Array.isArray(j.data.durl) || !j.data.durl.length) continue;
-      const d = j.data.durl[0];
-      if (!d || !d.url) continue;
-      return { url: String(d.url), backup: (d.backup_url || [])[0] || '', quality: j.data.quality || 0, size: d.size || 0, bvid };
-    }
-  } catch (_) { /* jatuh ke jalur umum */ }
-  return null;
+    const [out] = await chrome.scripting.executeScript({
+      target: { tabId },
+      world: 'MAIN',
+      func: async (bv) => {
+        const html = document.documentElement ? document.documentElement.innerHTML : '';
+        let cid = 0;
+        const mc = /"cid":(\d{6,})/.exec(html);
+        if (mc) cid = Number(mc[1]);
+        if (!cid) {
+          try { cid = (window.__INITIAL_STATE__ && (window.__INITIAL_STATE__.videoData || {}).cid) || (window.__INITIAL_STATE__ || {}).cid || 0; } catch (_) {}
+        }
+        if (!cid) return { ok: false, error: 'cid tidak ditemukan di halaman' };
+        const url = `https://api.bilibili.com/x/player/playurl?bvid=${bv}&cid=${cid}&fnval=1&qn=120&fnver=0&fourk=1`;
+        const r = await fetch(url, { credentials: 'include' });
+        if (r.status === 412) return { ok: false, blocked: true, error: 'HTTP 412 (kontrol keamanan Bilibili)' };
+        const j = await r.json().catch(() => null);
+        if (!j) return { ok: false, error: 'jawaban bukan JSON (HTTP ' + r.status + ')' };
+        if (j.code !== 0) return { ok: false, code: j.code, error: j.message || ('kode ' + j.code) };
+        const d = j.data && Array.isArray(j.data.durl) ? j.data.durl[0] : null;
+        if (!d || !d.url) return { ok: false, error: 'sumber mp4 tidak tersedia untuk video ini' };
+        return { ok: true, url: String(d.url), backup: (d.backup_url || [])[0] || '', quality: j.data.quality || 0, size: d.size || 0 };
+      },
+      args: [bvid],
+    });
+    const res = (out && out.result) || null;
+    if (!res || !res.ok) return res || null;
+    return res;
+  } catch (_) {
+    return null;
+  }
 }
 
 async function smartDownload(msg) {
@@ -513,7 +529,13 @@ async function smartDownload(msg) {
 
   // Bilibili: lompati m4s video-saja -> MP4 utuh (video+suara) dari playurl resmi.
   if (fromSource && /(^|\.)bilibili\.com$/i.test(hostOf(pageUrl).replace(/:\d+$/, ''))) {
-    const bili = await resolveBilibiliMp4(pageUrl);
+    const bili = await resolveBilibiliMp4(pageUrl, msg.tabId);
+    if (bili && bili.blocked) {
+      return {
+        ok: false,
+        error: 'Bilibili menolak permintaan ini (HTTP 412 — kontrol keamanan). Muat ulang halaman videonya, tunggu sekitar satu menit, lalu ulangi.',
+      };
+    }
     if (bili && bili.url) {
       const got = await fetchViaExtension(bili.url, pageUrl, msg.filename);
       if (got && got.ok && got.blobUrl) {
