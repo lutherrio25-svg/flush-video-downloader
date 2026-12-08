@@ -95,8 +95,10 @@ async function ensureOffscreen() {
   } catch (_) { /* sudah ada */ }
 }
 
-async function startHlsDownload(tabId, variantUrl, title, label) {
+async function startHlsDownload(tabId, variantUrl, title, label, filename) {
   await ensureOffscreen();
+  let referer = '';
+  try { if (tabId != null && tabId >= 0) referer = (await chrome.tabs.get(tabId))?.url || ''; } catch (_) {}
   const resp = await chrome.runtime.sendMessage({
     flush: 'offscreen',
     type: 'FLUSH_HLS_FETCH',
@@ -104,12 +106,14 @@ async function startHlsDownload(tabId, variantUrl, title, label) {
     variantUrl,
     title,
     label,
+    referer,
+    filename,
   });
   if (!resp || !resp.ok) throw new Error((resp && resp.error) || 'offscreen gagal');
-  const filename = FLUSH_SAFE(title, label, 'ts');
-  await chrome.downloads.download({ url: resp.blobUrl, filename });
+  // unduhan sudah dipicu dari dokumen offscreen (anchor + download);
+  // chrome.downloads dari SW tidak bisa menyelamatkan blob milik offscreen.
   setProgress(tabId, null);
-  return { filename, size: resp.size };
+  return { filename: resp.filename, size: resp.size, segments: resp.segments, viaExtension: true };
 }
 
 // safeFilename inline (SW tidak selalu load extract.js)
@@ -208,7 +212,18 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 
   if (msg.type === 'FLUSH_DOWNLOAD_HLS') {
     (async () => {
-      try { sendResponse({ ok: true, ...(await startHlsDownload(msg.tabId ?? sender.tab?.id ?? -1, msg.variantUrl, msg.title, msg.label)) }); }
+      try {
+        const tabId = msg.tabId ?? sender.tab?.id ?? -1;
+        sendResponse({ ok: true, ...(await startHlsDownload(tabId, msg.variantUrl, msg.title, msg.label, msg.filename)) });
+      } catch (e) { sendResponse({ ok: false, error: String((e && e.message) || e) }); }
+    })();
+    return true;
+  }
+
+  // offscreen minta aturan Referer untuk sebuah origin (playlist/segmen CDN)
+  if (msg.type === 'FLUSH_DNR_REFERER') {
+    (async () => {
+      try { sendResponse({ ok: !!(await addOriginRefererRule(msg.origin, msg.referer, msg.ttlMs)) }); }
       catch (e) { sendResponse({ ok: false, error: String((e && e.message) || e) }); }
     })();
     return true;
@@ -307,6 +322,40 @@ async function addRefererRule(url, referer, ttlMs = 0) {
     });
   } catch (_) {
     return null; // DNR menolak (izin/URL aneh) -> jalan tanpa Referer
+  }
+  if (ttlMs > 0) {
+    setTimeout(() => {
+      try { chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: [id] }).catch(() => {}); } catch (_) {}
+    }, ttlMs);
+  }
+  return id;
+}
+
+/** Pasang aturan DNR Referer untuk SELURUH origin (dipakai perakit HLS: playlist,
+ *  kunci AES, init, dan segmen bisa berada di host/path berbeda). Satu aturan per
+ *  origin, dibiarkan hidup selama proses (ttlMs), lalu dicabut. */
+async function addOriginRefererRule(origin, referer, ttlMs = 900000) {
+  const dnr = chrome.declarativeNetRequest;
+  if (!dnr || !dnr.updateSessionRules) return null;
+  let base;
+  try { base = new URL(origin).origin; } catch { return null; }
+  if (!base || base === 'null' || !referer) return null;
+  const id = ++dnrSeq;
+  try {
+    await dnr.updateSessionRules({
+      addRules: [{
+        id,
+        priority: 1,
+        action: {
+          type: 'modifyHeaders',
+          requestHeaders: [{ header: 'referer', operation: 'set', value: referer }],
+        },
+        // '|' = anchor awal; cocok untuk semua path di origin itu
+        condition: { urlFilter: '|' + base + '/', resourceTypes: DNR_RESOURCE_TYPES },
+      }],
+    });
+  } catch (_) {
+    return null;
   }
   if (ttlMs > 0) {
     setTimeout(() => {
@@ -421,6 +470,20 @@ async function smartDownload(msg) {
   const hostOf = u => { try { return new URL(u).host; } catch { return ''; } };
   const fromSource = msg.kind === 'video' || msg.kind === 'dash' || msg.kind === 'hls';
 
+  // HLS: yang ada di tangan kita playlist (.m3u8), bukan file. Rakit segmennya di
+  // offscreen (varian tertinggi = sumber, init+AES didukung) lalu picu unduhan.
+  if (msg.kind === 'hls' || /\.m3u8(?:[?#]|$)/i.test(String(url))) {
+    try {
+      const r = await startHlsDownload(msg.tabId ?? -1, url, msg.label || msg.title, msg.label, msg.filename);
+      return { ok: true, viaExtension: true, hls: true, filename: r.filename, size: r.size, segments: r.segments, resolvedFrom: pageUrl };
+    } catch (e) {
+      return { ok: false, error: 'HLS gagal dirakit: ' + String((e && e.message) || e) };
+    }
+  }
+  if (msg.kind === 'dash' || /\.mpd(?:[?#]|$)/i.test(String(url))) {
+    return { ok: false, error: 'DASH (.mpd) belum didukung ekstensi — pakai vidgrab-ytdlp untuk aliran ini.' };
+  }
+
   // Sumber yang sudah dikenali penyadap/popup: ambil lewat konteks halaman DULU.
   // fetch di service worker tidak bisa menyetel Referer, dan CDN hotlink membalas
   // HTML 403 — dulu itu disalahartikan sebagai "bukan file media".
@@ -434,8 +497,14 @@ async function smartDownload(msg) {
       return { ok: true, viaExtension: true, filename: extFetch.filename || msg.filename, size: extFetch.size, resolvedFrom: pageUrl };
     }
     const because = String((extFetch && extFetch.error) || '');
-    // CDN benar-benar menolak (HTTP 4xx/5xx atau balas HTML) -> jangan simpan file palsu
+    // CDN benar-benar menolak (HTTP 4xx/5xx atau balas HTML) -> jangan simpan file palsu.
+    // Sebelum menyerah, coba konteks halaman: cookie first-party + Referer asli sering
+    // jadi pembeda untuk CDN yang mengikat sesi (TikTok/Vimeo).
     if (/HTTP \d{3}|bukan video|halaman HTML/i.test(because)) {
+      const viaPage = msg.tabId != null && msg.tabId >= 0 ? await downloadViaPage(msg.tabId, url, msg.filename) : null;
+      if (viaPage && viaPage.ok) {
+        return { ok: true, viaPage: true, filename: viaPage.filename || msg.filename, size: viaPage.size, resolvedFrom: pageUrl };
+      }
       return {
         ok: false,
         error: `Sumber menolak unduhan lintas-host (${because}). Putar videonya sekali di halaman lalu ulangi; kalau tetap gagal, file ini memang dikunci hotlink.`,

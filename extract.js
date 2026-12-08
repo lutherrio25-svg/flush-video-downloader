@@ -45,6 +45,11 @@
   function normalizeUrl(u, base) {
     if (!u) return null;
     u = unescapeJson(String(u).trim().replace(/^['"]+|['"]+$/g, ''));
+    // Atribut HTML sering membawa entitas: "...?loc=external&amp;sig=..." —
+    // kalau tidak di-decode, query string rusak dan CDN menolak (403/signature salah).
+    if (u.includes('&amp;') || u.includes('&#38;') || u.includes('&#x26;')) {
+      u = u.replace(/&amp;/g, '&').replace(/&#38;|&#x26;/gi, '&');
+    }
     const m = u.match(/^(?:function\/\d+\/)?(https?:\/\/.*)$/i);
     if (m) u = m[1];
     else if (u.startsWith('//')) u = 'https:' + u;
