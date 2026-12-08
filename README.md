@@ -1,5 +1,7 @@
 # FLUSH Video Downloader
 
+![FLUSH Video Downloader — banner](docs/flush-banner.png)
+
 > **Deteksi & unduh video (MP4/WebM/HLS/DASH) dari hampir semua situs, Tanpa batas.**
 
 Ekstensi Chrome/Edge (Manifest V3) yang **100% berjalan di browser** — tanpa server, tanpa akun, tanpa analytics. Ia membaca halaman yang sedang kamu buka, menemukan media di dalamnya (video, audio, HLS, subtitle), lalu menyimpannya ke folder Downloads-mu.
@@ -10,6 +12,22 @@ Ekstensi Chrome/Edge (Manifest V3) yang **100% berjalan di browser** — tanpa s
 - 🎯 **Satu kartu per video** — HD/SD/varian satu video tergabung; thumbnail & judul per video (Facebook Stories/Reels, IG, TikTok, X, dll).
 - 🏆 **Kualitas asli** — resolusi maksimum = sumbernya; pilih resolusi dari kartu.
 - 📦 **HLS dirakit otomatis** — stream .m3u8 disatukan jadi satu file yang bisa diputar.
+
+---
+
+## Tampilan
+
+**Halaman video berita — deteksi otomatis, badge kualitas, tombol Unduh:**
+
+![FLUSH di halaman video berita](docs/shot-1.png)
+
+**Halaman sosial — satu kartu per video, pilih resolusi per kartu:**
+
+![FLUSH di halaman sosial](docs/shot-2.png)
+
+**Stream HLS sedang diunduh — segmen dirakit jadi satu file:**
+
+![FLUSH mengunduh stream HLS](docs/shot-3.png)
 
 ---
 
