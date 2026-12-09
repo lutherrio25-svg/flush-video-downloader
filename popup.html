@@ -12,10 +12,22 @@
   </header>
 
   <div id="status" class="status" role="status" aria-live="polite" aria-atomic="true">Mendeteksi video…</div>
+
+  <!-- Bridge ke aplikasi Flush (WebSocket persisten + pairing token) -->
+  <div class="bridge">
+    <span id="bridge-dot" class="bridge-dot"></span>
+    <span id="bridge-text" class="bridge-text">App Flush: memeriksa…</span>
+  </div>
+  <div id="bridge-setup" class="bridge-setup" hidden>
+    <input id="bridge-token" class="bridge-token" type="text" placeholder="Token bridge (menu Info app)" autocomplete="off" spellcheck="false" />
+    <button id="bridge-pair" class="btn copy" type="button">Hubungkan</button>
+  </div>
+
   <ul id="list" class="list"></ul>
 
   <footer>
     <button id="btn-rescan" class="ghost" type="button">↻ pindai ulang</button>
+    <button id="btn-send-page" class="ghost" type="button">⤓ kirim URL halaman ke app</button>
     <span id="count" class="count"></span>
   </footer>
 

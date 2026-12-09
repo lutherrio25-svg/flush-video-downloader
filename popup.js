@@ -1,8 +1,12 @@
 /* FLUSH Video Downloader © 2026 STAR Corps Bks */
 /**
  * popup.js — UI v3 "Flush Video Downloader": kartu video (thumbnail, chip jenis +
- * resolusi, judul, host), preview bersuara, unduh/salin per kartu. Semua di browser,
- * tanpa server. Tanpa paywall.
+ * resolusi, judul, host), preview bersuara, kirim/salin per kartu.
+ *
+ * Arsitektur capture -> app: ekstensi MENANGKAP sumber media di halaman,
+ * aksi "Kirim ke App" mengirim tugas unduh ke aplikasi Flush lewat bridge
+ * WebSocket persisten (pairing via token dari menu Info app). Eksekusi
+ * unduhan (file/HLS/DASH) dijalankan aplikasi desktop, bukan di browser.
  *
  * ANTI-STUCK: scan() punya watchdog 14 dtk; kalau content script tidak
  * menjawab, popup fallback ke cache network (webRequest) dari background —
@@ -12,23 +16,66 @@ const $ = sel => document.querySelector(sel);
 let PAGE = { title: '', href: '', sources: [], subs: [] };
 let scanTimer = null;
 
-chrome.storage.onChanged.addListener((changes, area) => {
-  if (area !== 'session') return;
-  for (const [k, v] of Object.entries(changes)) {
-    if (!k.startsWith('flush_progress_')) continue;
-    renderProgress(v.newValue);
-  }
-});
-
-function renderProgress(p) {
-  const el = $('#status');
-  if (!p) return;
-  if (p.phase === 'manifest') el.textContent = 'Mengambil manifest HLS…';
-  else if (p.phase === 'segments') el.textContent = `Mengunduh segmen HLS: ${p.done}/${p.total}`;
-  else if (p.phase === 'assemble') el.textContent = 'Merakit file…';
-  else if (p.phase === 'done') el.textContent = `Selesai (${(p.size / 1048576).toFixed(1)} MB)`;
-  el.className = 'status ok';
+// ---------- bridge ke aplikasi Flush ----------
+function appKind(kind) {
+  return (kind === 'hls' || kind === 'dash') ? 'stream' : 'file';
 }
+
+/** Kirim satu sumber ke app sebagai tugas unduh. */
+function sendToApp(task, btn) {
+  const prev = btn ? btn.textContent : '';
+  if (btn) { btn.disabled = true; btn.textContent = '…'; }
+  setStatus('Mengirim ke aplikasi Flush…');
+  chrome.runtime.sendMessage(
+    { flush: 'background', type: 'FLUSH_SEND_TO_APP', ...task },
+    r => {
+      if (btn) btn.disabled = false;
+      if (r && r.ok) {
+        setStatus('Terkirim ke aplikasi Flush — unduhan dimulai' + (r.gid ? ' (' + r.gid + ')' : ''), 'ok');
+        if (btn) { btn.textContent = '✓'; setTimeout(() => { btn.textContent = prev; }, 1500); }
+      } else {
+        setStatus('Gagal: ' + ((r && r.error) || 'tidak diketahui'), 'err');
+        if (btn) { btn.textContent = 'Gagal'; setTimeout(() => { btn.textContent = prev; }, 2500); }
+      }
+    }
+  );
+}
+
+function paintBridge(r) {
+  const dot = $('#bridge-dot'), txt = $('#bridge-text'), setup = $('#bridge-setup');
+  if (!txt) return;
+  const s = (r && r.status) || 'idle';
+  if (dot) dot.className = 'bridge-dot ' + s;
+  if (s === 'open') { txt.textContent = 'App Flush: terhubung'; if (setup) setup.hidden = true; }
+  else if (s === 'connecting') { txt.textContent = 'App Flush: menyambung…'; if (setup) setup.hidden = true; }
+  else if (s === 'bad_token') { txt.textContent = 'App Flush: token salah'; if (setup) setup.hidden = false; }
+  else if (s === 'offline') { txt.textContent = 'App Flush: tidak terbuka'; if (setup) setup.hidden = false; }
+  else { txt.textContent = 'App Flush: belum pairing'; if (setup) setup.hidden = false; }
+}
+
+function refreshBridge() {
+  chrome.runtime.sendMessage({ flush: 'background', type: 'FLUSH_WS_STATUS' }, paintBridge);
+}
+
+const pairBtn = $('#bridge-pair');
+if (pairBtn) pairBtn.onclick = () => {
+  const setup = $('#bridge-setup');
+  const tokenEl = $('#bridge-token');
+  if (setup && setup.hidden) { setup.hidden = false; if (tokenEl) tokenEl.focus(); return; }
+  const token = (tokenEl && tokenEl.value || '').trim();
+  if (!token) { setStatus('Isi token bridge dari menu Info aplikasi Flush.', 'err'); return; }
+  chrome.runtime.sendMessage({ flush: 'background', type: 'FLUSH_PAIR', token }, r => {
+    paintBridge(r);
+    if (r && r.ok) setStatus('Tersambung ke aplikasi Flush.', 'ok');
+    else setStatus('Gagal pairing: ' + ((r && r.error) || (r && r.status) || 'tidak diketahui'), 'err');
+  });
+};
+
+const sendPageBtn = $('#btn-send-page');
+if (sendPageBtn) sendPageBtn.onclick = () => {
+  // URL halaman mentah -> app yang resolve (port extractor webhost di app)
+  sendToApp({ url: PAGE.href, resolve: true, name: PAGE.title, page: PAGE.href }, sendPageBtn);
+};
 
 function setStatus(text, cls) {
   const el = $('#status');
@@ -307,17 +354,9 @@ function resRank(v) {
 }
 
 function downloadHls(url, label, btn) {
-  btn.disabled = true;
-  setStatus('Memulai unduhan HLS…');
-  chrome.runtime.sendMessage(
-    { flush: 'background', type: 'FLUSH_DOWNLOAD_HLS', variantUrl: url, title: PAGE.title, label },
-    rr => {
-      btn.disabled = false;
-      if (rr && rr.ok) { btn.textContent = '✓'; setStatus(`Tersimpan: ${rr.filename} (${(rr.size / 1048576).toFixed(1)} MB)`, 'ok'); }
-      else { btn.textContent = 'Gagal'; setStatus('HLS gagal: ' + ((rr && rr.error) || 'unknown'), 'err'); }
-      setTimeout(() => { btn.textContent = 'Unduh'; }, 3000);
-    }
-  );
+  // unduh HLS kini dijalankan app (N_m3u8DL-RE + ffmpeg) — kita hanya
+  // mengirim URL playlist/varian sebagai tugas unduh
+  sendToApp({ url, kind: 'stream', name: PAGE.title, page: PAGE.href }, btn);
 }
 
 /** Label satu pilihan resolusi; pilihan pertama = sumber (tertinggi). */
@@ -385,20 +424,16 @@ function directRow(list, idx = 0, total = 1) {
   head.querySelector('.info').onclick = () => li.classList.toggle('open');
 
   const actions = el('div', 'card-actions');
-  const btnDl = el('button', 'btn dl', 'Unduh');
+  const btnDl = el('button', 'btn dl', 'Kirim ke App');
   btnDl.onclick = async () => {
-    btnDl.disabled = true;
-    setStatus('Mengunduh…');
     const tab = await activeTab().catch(() => null);
-    chrome.runtime.sendMessage(
-      { flush: 'background', type: 'FLUSH_DOWNLOAD', url: cur.url, pageUrl: PAGE.href, kind: cur.kind, label: cur.label, title: PAGE.title, tabId: tab && tab.id, filename: FLUSH.safeFilename(PAGE.title, cur.label, FLUSH.extOf(cur.url)) },
-      r => {
-        btnDl.disabled = false;
-        if (r && r.ok) setStatus((r.viaPage || r.viaExtension) ? 'Selesai — file masuk Downloads' : 'Mengunduh file…', 'ok');
-        else { setStatus('Gagal: ' + ((r && r.error) || 'unknown'), 'err'); btnDl.textContent = 'Gagal'; }
-        setTimeout(() => { btnDl.textContent = 'Unduh'; }, 2500);
-      }
-    );
+    sendToApp({
+      url: cur.url,
+      kind: appKind(cur.kind),
+      name: FLUSH.safeFilename(PAGE.title, cur.label, FLUSH.extOf(cur.url)),
+      page: PAGE.href,
+      tabId: tab && tab.id,
+    }, btnDl);
   };
   const btnCopy = el('button', 'btn copy', 'Salin');
   btnCopy.onclick = () => copyUrl(cur.url, btnCopy);
@@ -407,7 +442,7 @@ function directRow(list, idx = 0, total = 1) {
   const picker = attachResPicker(head, list, () => cur, v => {
     cur = v;
     urlEl.textContent = v.url;
-    btnDl.title = 'Unduh ' + resLabel(v, 0);
+    btnDl.title = 'Kirim ke App: ' + resLabel(v, 0);
   });
   if (!picker && cur.label && cur.label !== 'auto') head._chips.append(el('span', 'chip q', cur.label));
   actions.append(btnDl, btnCopy);
@@ -428,7 +463,7 @@ function streamRow(list, idx = 0, total = 1) {
   head.querySelector('.info').onclick = () => li.classList.toggle('open');
 
   const actions = el('div', 'card-actions');
-  const btnDl = el('button', 'btn dl', 'Unduh');
+  const btnDl = el('button', 'btn dl', 'Kirim ke App');
   const btnCopy = el('button', 'btn copy', 'Salin');
   btnCopy.onclick = () => copyUrl(cur.url, btnCopy);
   const urlEl = el('div', 'url', cur.url);
@@ -534,6 +569,7 @@ function closePlayer() {
 
 // scan tepat sekali: jangan dobel (DOMContentLoaded + pemanggilan langsung)
 $('#btn-rescan').onclick = scan;
+refreshBridge();
 { const c = $('#pv-close'); if (c) c.onclick = closePlayer; }
 { const w = $('#player'); if (w) w.addEventListener('click', e => { if (e && e.target === w) closePlayer(); }); }
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', scan);

@@ -1,10 +1,14 @@
 /* FLUSH Video Downloader © 2026 STAR Corps Bks */
 /**
- * background.js — service worker MV3:
+ * background.js — service worker MV3 (arsitektur: capture -> app):
  *  1. webRequest observer: catat URL media per tab (deteksi level network)
  *  2. badge ikon per tab (VDH-style)
- *  3. chrome.downloads untuk file langsung
- *  4. orkestrasi unduh HLS lewat offscreen document (fetch + dekripsi + blob)
+ *  3. deep-resolve URL halaman player (extract.js) — lapisan penangkapan
+ *  4. bridge WebSocket persisten ke aplikasi Flush (ws://127.0.0.1:6801):
+ *     hasil deteksi dikirim ke app sebagai tugas unduh (pairing via token).
+ *
+ * Ekstensi TIDAK mengunduh sendiri — eksekusi unduhan (file/HLS/DASH,
+ * ffmpeg, N_m3u8DL-RE) dijalankan aplikasi desktop.
  */
 // extract.js = pustaka murni; load untuk deep-resolve URL media tanpa ekstensi
 try { importScripts('extract.js'); } catch (_) { /* loader tanpa importScripts (VM test) */ }
@@ -86,68 +90,187 @@ chrome.tabs.onRemoved.addListener(tabId => {
   try { chrome.storage.session.remove(netKey(tabId)).catch(() => {}); } catch (_) {}
 });
 
-// ---------- unduhan HLS via offscreen ----------
-const OFFSCREEN_URL = 'offscreen.html';
+// ---------- bridge WebSocket persisten ke aplikasi Flush ----------
+// App menjalankan server WS di 127.0.0.1 (default 6801) dengan pairing token
+// (menu Info app -> "Salin Token Bridge"). Koneksi auto-heal: SW bisa mati
+// kapan saja, jadi alarm 30 detik menyambung ulang bila perlu.
+const WS_URL_DEFAULT = 'ws://127.0.0.1:6801';
+const BRIDGE_TOKEN_KEY = 'flush_bridge_token';
+const WS_ALARM = 'flush_ws_reconnect';
 
-async function ensureOffscreen() {
+let ws = null;
+let wsWant = false;          // user sudah pairing (token tersimpan)
+let wsBackoff = 1000;
+let wsEchoSeq = 0;
+let wsPending = new Map();   // echo_id -> {resolve, reject}
+let wsStatus = 'idle';       // idle | connecting | open | bad_token | offline
+
+async function bridgeToken() {
   try {
-    const contexts = await chrome.runtime.getContexts({ contextTypes: ['OFFSCREEN_DOCUMENT'] });
-    if (contexts.length > 0) return;
-  } catch (_) { /* getContexts tidak ada -> coba create */ }
-  try {
-    await chrome.offscreen.createDocument({ url: OFFSCREEN_URL, reasons: ['BLOBS'], justification: 'Merakit file hasil unduhan HLS menjadi satu blob untuk chrome.downloads' });
-  } catch (_) { /* sudah ada */ }
+    const o = await chrome.storage.local.get(BRIDGE_TOKEN_KEY);
+    return (o && o[BRIDGE_TOKEN_KEY]) || '';
+  } catch (_) { return ''; }
 }
 
-async function startHlsDownload(tabId, variantUrl, title, label, filename) {
-  await ensureOffscreen();
-  let referer = '';
-  try { if (tabId != null && tabId >= 0) referer = (await chrome.tabs.get(tabId))?.url || ''; } catch (_) {}
-  const resp = await chrome.runtime.sendMessage({
-    flush: 'offscreen',
-    type: 'FLUSH_HLS_FETCH',
-    tabId,
-    variantUrl,
-    title,
-    label,
-    referer,
-    filename,
+function wsSetStatus(s) { wsStatus = s; }
+
+async function ensureWs() {
+  if (ws && ws.readyState === WebSocket.OPEN) return true;
+  if (ws && ws.readyState === WebSocket.CONNECTING) return false;
+  const token = await bridgeToken();
+  if (!token) { wsSetStatus('idle'); return false; }
+  wsWant = true;
+  wsSetStatus('connecting');
+  return await new Promise(resolve => {
+    let sock;
+    try { sock = new WebSocket(WS_URL_DEFAULT); } catch (_) { wsSetStatus('offline'); resolve(false); return; }
+    ws = sock;
+    let settled = false;
+    const done = ok => { if (!settled) { settled = true; resolve(ok); } };
+
+    sock.onopen = () => {
+      sock.send(JSON.stringify({
+        type: 'hello', token,
+        client: 'flush-extension',
+        version: (chrome.runtime.getManifest && chrome.runtime.getManifest().version) || '0',
+      }));
+    };
+    sock.onmessage = ev => {
+      let msg;
+      try { msg = JSON.parse(ev.data); } catch (_) { return; }
+      if (msg.type === 'hello_ok') {
+        wsBackoff = 1000;
+        wsSetStatus('open');
+        done(true);
+        return;
+      }
+      if (msg.type === 'hello_err') {
+        wsSetStatus(msg.error === 'bad_token' ? 'bad_token' : 'offline');
+        wsWant = msg.error !== 'bad_token';
+        try { sock.close(); } catch (_) {}
+        done(false);
+        return;
+      }
+      // balasan add_task/task_err -> cocokkan dengan permintaan
+      const echo = msg.echo_id;
+      if (echo != null && wsPending.has(echo)) {
+        const p = wsPending.get(echo);
+        wsPending.delete(echo);
+        p.resolve(msg);
+      }
+    };
+    sock.onerror = () => { done(false); };
+    sock.onclose = () => {
+      if (ws === sock) ws = null;
+      if (wsStatus === 'open') wsSetStatus('offline');
+      done(false);
+      if (wsWant) {
+        setTimeout(() => { ensureWs().catch(() => {}); }, wsBackoff);
+        wsBackoff = Math.min(wsBackoff * 2, 30000);
+      }
+    };
+    setTimeout(() => done(false), 5000);
   });
-  if (!resp || !resp.ok) throw new Error((resp && resp.error) || 'offscreen gagal');
-  // unduhan sudah dipicu dari dokumen offscreen (anchor + download);
-  // chrome.downloads dari SW tidak bisa menyelamatkan blob milik offscreen.
-  setProgress(tabId, null);
-  return { filename: resp.filename, size: resp.size, segments: resp.segments, viaExtension: true };
 }
 
-// safeFilename inline (SW tidak selalu load extract.js)
-function FLUSH_SAFE(title, label, ext) {
-  let t = String(title || 'video').replace(/[<>:"/\\|?*\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim();
-  t = t.replace(/[. ]+$/g, '');
-  if (!t) t = 'video';
-  if (t.length > 140) t = t.slice(0, 140).trim();
-  const q = label && label !== 'auto' ? ` [${label}]` : '';
-  return `${t}${q}.${ext}`;
+/** Kirim satu tugas unduh ke app; balikan balasan server (task_added/task_err). */
+async function sendTaskToApp(task) {
+  if (!(await ensureWs())) {
+    return {
+      ok: false,
+      error: wsStatus === 'bad_token'
+        ? 'Token bridge salah — salin ulang token dari menu Info aplikasi Flush.'
+        : 'Aplikasi Flush tidak terhubung — buka aplikasinya (127.0.0.1) lalu coba lagi.',
+    };
+  }
+  const echo = ++wsEchoSeq;
+  const payload = { type: 'add_task', ...task, echo_id: echo };
+  return await new Promise(resolve => {
+    wsPending.set(echo, {
+      resolve: msg => resolve(
+        msg.type === 'task_added'
+          ? { ok: true, gid: msg.gid }
+          : { ok: false, error: String(msg.error || 'tugas ditolak app') }),
+    });
+    try { ws.send(JSON.stringify(payload)); } catch (e) {
+      wsPending.delete(echo);
+      resolve({ ok: false, error: 'koneksi terputus: ' + String((e && e.message) || e) });
+    }
+    setTimeout(() => {
+      if (wsPending.has(echo)) {
+        wsPending.delete(echo);
+        resolve({ ok: false, error: 'app tidak menjawab (timeout 15 dtk)' });
+      }
+    }, 15000);
+  });
 }
 
-function setProgress(tabId, prog) {
-  chrome.storage.session.set({ ['flush_progress_' + tabId]: prog }).catch(() => {});
+// alarm 30 detik: hidupkan kembali SW + sambung ulang bila putus
+if (chrome.alarms && chrome.alarms.create) {
+  chrome.alarms.create(WS_ALARM, { periodInMinutes: 0.5 });
+}
+if (chrome.alarms && chrome.alarms.onAlarm) {
+  chrome.alarms.onAlarm.addListener(a => {
+    if (a && a.name === WS_ALARM) ensureWs().catch(() => {});
+  });
+}
+// mulai cek koneksi begitu SW hidup (kalau user sudah pairing)
+bridgeToken().then(t => { if (t) ensureWs().catch(() => {}); });
+
+/** HTML? -> telusuri rantai embed sampai ketemu media nyata. */
+async function deepResolve(url, seedHtml) {
+  if (typeof FLUSH !== 'undefined' && FLUSH.scanHtmlDeep) {
+    return FLUSH.scanHtmlDeep(fetch, url, { maxFetch: 8, timeoutMs: 6000, seedHtml });
+  }
+  return []; // extract.js tidak termuat -> tidak bisa resolve
+}
+
+/** Bilibili: player memakai DASH (.m4s) video-saja + WAF 412 dari origin
+ *  ekstensi. playurl resmi dipanggil DI DALAM halaman (MAIN world) — hanya
+ *  menghasilkan URL MP4 utuh yang dikirim ke app, tanpa mengunduh. */
+async function resolveBilibiliMp4(pageUrl, tabId) {
+  const m = /(BV[0-9A-Za-z]{10})/.exec(String(pageUrl || ''));
+  if (!m || tabId == null || tabId < 0) return null;
+  if (!chrome.scripting || !chrome.scripting.executeScript) return null;
+  const bvid = m[1];
+  try {
+    const [out] = await chrome.scripting.executeScript({
+      target: { tabId },
+      world: 'MAIN',
+      func: async (bv) => {
+        const html = document.documentElement ? document.documentElement.innerHTML : '';
+        let cid = 0;
+        const mc = /"cid":(\d{6,})/.exec(html);
+        if (mc) cid = Number(mc[1]);
+        if (!cid) {
+          try { cid = (window.__INITIAL_STATE__ && (window.__INITIAL_STATE__.videoData || {}).cid) || (window.__INITIAL_STATE__ || {}).cid || 0; } catch (_) {}
+        }
+        if (!cid) return { ok: false, error: 'cid tidak ditemukan di halaman' };
+        const url = `https://api.bilibili.com/x/player/playurl?bvid=${bv}&cid=${cid}&fnval=1&qn=120&fnver=0&fourk=1`;
+        const r = await fetch(url, { credentials: 'include' });
+        if (r.status === 412) return { ok: false, blocked: true, error: 'HTTP 412 (kontrol keamanan Bilibili)' };
+        const j = await r.json().catch(() => null);
+        if (!j) return { ok: false, error: 'jawaban bukan JSON (HTTP ' + r.status + ')' };
+        if (j.code !== 0) return { ok: false, code: j.code, error: j.message || ('kode ' + j.code) };
+        const d = j.data && Array.isArray(j.data.durl) ? j.data.durl[0] : null;
+        if (!d || !d.url) return { ok: false, error: 'sumber mp4 tidak tersedia untuk video ini' };
+        return { ok: true, url: String(d.url), backup: (d.backup_url || [])[0] || '', quality: j.data.quality || 0, size: d.size || 0 };
+      },
+      args: [bvid],
+    });
+    return (out && out.result) || null;
+  } catch (_) {
+    return null;
+  }
 }
 
 // ---------- message router ----------
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (!msg || !msg.flush) return; // pesan tanpa flush -> listener lain (content/popup legacy)
 
-  // pesan DARI offscreen (progress)
-  if (msg.flush === 'background' && msg.type === 'FLUSH_HLS_PROGRESS') {
-    setProgress(msg.tabId, msg);
-    if (msg.total) setBadge(msg.tabId, 0); // sibuk
-    return;
-  }
-
   if (msg.flush !== 'background') return; // bukan untuk SW
 
-  // --- handler utama ---
+  // --- penangkapan ---
   if (msg.type === 'FLUSH_GET_NETWORK') {
     const tabId = msg.tabId ?? sender.tab?.id ?? -1;
     (async () => {
@@ -170,14 +293,6 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     }
     sendResponse({ ok: true });
     return;
-  }
-
-  if (msg.type === 'FLUSH_DOWNLOAD') {
-    (async () => {
-      try { sendResponse(await smartDownload({ ...msg, tabId: msg.tabId ?? sender.tab?.id })); }
-      catch (err) { sendResponse({ ok: false, error: String((err && err.message) || err) }); }
-    })();
-    return true;
   }
 
   if (msg.type === 'FLUSH_RESOLVE') {
@@ -214,458 +329,90 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return true;
   }
 
-  if (msg.type === 'FLUSH_DOWNLOAD_HLS') {
+  // --- bridge ke app Flush ---
+  if (msg.type === 'FLUSH_PAIR') {
+    // simpan token dari user (Info app -> Salin Token Bridge) lalu sambungkan
     (async () => {
       try {
+        const token = String(msg.token || '').trim();
+        if (!token) { sendResponse({ ok: false, error: 'token kosong' }); return; }
+        await chrome.storage.local.set({ [BRIDGE_TOKEN_KEY]: token });
+        wsWant = true;
+        wsBackoff = 1000;
+        const ok = await ensureWs();
+        sendResponse({ ok, status: wsStatus });
+      } catch (e) {
+        sendResponse({ ok: false, error: String((e && e.message) || e) });
+      }
+    })();
+    return true;
+  }
+
+  if (msg.type === 'FLUSH_WS_STATUS') {
+    sendResponse({ ok: true, status: wsStatus, want: wsWant });
+    return;
+  }
+
+  if (msg.type === 'FLUSH_SEND_TO_APP') {
+    // kirim sumber terdeteksi ke app sebagai tugas unduh
+    (async () => {
+      try {
+        let url = String(msg.url || '');
+        let name = msg.name || '';
+        const page = String(msg.pageUrl || msg.page || '');
+        let kind = msg.kind === 'stream' ? 'stream' : 'file';
+        if (!url) { sendResponse({ ok: false, error: 'url kosong' }); return; }
+
+        // Bilibili: MP4 utuh dari playurl (punya suara) menggantikan m4s video-saja
         const tabId = msg.tabId ?? sender.tab?.id ?? -1;
-        sendResponse({ ok: true, ...(await startHlsDownload(tabId, msg.variantUrl, msg.title, msg.label, msg.filename)) });
-      } catch (e) { sendResponse({ ok: false, error: String((e && e.message) || e) }); }
-    })();
-    return true;
-  }
+        const hostOf = u => { try { return new URL(u).host; } catch { return ''; } };
+        if (kind === 'file' && /(^|\.)bilibili\.com$/i.test(hostOf(page).replace(/:\d+$/, ''))) {
+          const bili = await resolveBilibiliMp4(page, tabId);
+          if (bili && bili.url) { url = bili.url; kind = 'file'; }
+          else if (bili && bili.blocked) {
+            sendResponse({ ok: false, error: 'Bilibili menolak (HTTP 412). Muat ulang halaman, tunggu ~1 menit, lalu ulangi.' });
+            return;
+          }
+        }
 
-  // offscreen minta aturan Referer untuk sebuah origin (playlist/segmen CDN)
-  if (msg.type === 'FLUSH_DNR_REFERER') {
-    (async () => {
-      try { sendResponse({ ok: !!(await addOriginRefererRule(msg.origin, msg.referer, msg.ttlMs)) }); }
-      catch (e) { sendResponse({ ok: false, error: String((e && e.message) || e) }); }
-    })();
-    return true;
-  }
-
-  if (msg.type === 'FLUSH_DOWNLOAD_SUB') {
-    const filename = FLUSH_SAFE(msg.title || 'subtitle', msg.label || 'sub', FLUSH_EXT(msg.url) || 'vtt');
-    (async () => {
-      try { sendResponse({ ok: true, id: await chrome.downloads.download({ url: msg.url, filename }) }); }
-      catch (err) { sendResponse({ ok: false, error: String((err && err.message) || err) }); }
+        const res = await sendTaskToApp({
+          url, name, kind, page,
+          resolve: !!msg.resolve,
+          headers: msg.headers || undefined,
+          dir: msg.dir || undefined,
+        });
+        sendResponse(res);
+      } catch (e) {
+        sendResponse({ ok: false, error: String((e && e.message) || e) });
+      }
     })();
     return true;
   }
 });
 
-function FLUSH_EXT(u) {
-  const m = /\.([a-z0-9]{2,4})\/?(?:[?#]|$)/i.exec(String(u || ''));
-  return m ? m[1].toLowerCase() : 'mp4';
-}
-
-// ---------- unduh file media lintas-host lewat halaman (Referer/CDN hotlink) ----------
-/**
- * CDN seperti overfetch.video menolak unduhan tanpa Referer halaman player.
- * chrome.downloads tidak bisa menyetel Referer, jadi kalau host media beda dengan
- * host halaman (atau unduhan gagal), file diambil dari konteks halaman (fetch di
- * content script -> Referer otomatis = URL halaman) lalu disimpan sebagai blob.
- * Berjalan sepenuhnya di browser: tanpa server, tanpa proses eksternal.
- */
-async function downloadViaPage(tabId, url, filename) {
-  if (tabId == null || tabId < 0) return { ok: false, error: 'tab tidak diketahui' };
-  try {
-    const r = await chrome.tabs.sendMessage(tabId, { type: 'FLUSH_FETCH_BLOB', url, filename });
-    return r || { ok: false, error: 'tidak ada jawaban dari halaman' };
-  } catch (e) {
-    return { ok: false, error: 'halaman tidak bisa dipakai: ' + String((e && e.message) || e) };
-  }
-}
-
-/** Unduhan lewat chrome.downloads; error-nya dipantau, lalu diulang lewat halaman. */
-const pendingDl = new Map();
-try {
-  chrome.downloads?.onChanged?.addListener(d => {
-    const err = d && d.error && d.error.current;
-    if (!err) return;
-    const p = pendingDl.get(d.id);
-    if (!p) return;
-    pendingDl.delete(d.id);
-    downloadViaPage(p.tabId, p.url, p.filename).catch(() => {});
-  });
-} catch (_) { /* mock/lingkungan tanpa downloads API */ }
-
-async function startDownload(url, filename, opts = {}) {
-  // DownloadOptions tidak punya properti referrer (hanya url/filename/headers/…),
-  // jadi Referer dipasang lewat aturan DNR yang dibiarkan hidup selama unduhan.
-  if (opts.referrer) await addRefererRule(url, opts.referrer, opts.refererMs || 180000);
-  const o = { url, filename, saveAs: !!opts.saveAs };
-  const id = await chrome.downloads.download(o);
-  if (opts.tabId != null && opts.tabId >= 0) pendingDl.set(id, { tabId: opts.tabId, url, filename });
-  return id;
-}
-
-// ---------- ambil lintas-origin dari origin ekstensi + Referer via DNR ----------
-// fetch tidak boleh menyetel header Referer, dan CDN hotlink menolak 403 tanpa
-// Referer. Solusi MV3: aturan DNR sesi yang menyuntik Referer, lalu fetch dari
-// dokumen offscreen (origin ekstensi + host_permissions = bebas CORS).
-const DNR_RESOURCE_TYPES = ['xmlhttprequest', 'media', 'other', 'object', 'sub_frame'];
-let dnrSeq = 4000;
-
-async function withReferer(url, referer, fn) {
-  const id = await addRefererRule(url, referer);
-  try {
-    return await fn();
-  } finally {
-    if (id != null) {
-      try { await chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: [id] }); } catch (_) {}
-    }
-  }
-}
-
-/** Pasang aturan DNR yang menyuntik Referer untuk satu URL. Kembalikan id atau null. */
-async function addRefererRule(url, referer, ttlMs = 0) {
-  const dnr = chrome.declarativeNetRequest;
-  if (!dnr || !dnr.updateSessionRules) return null;
-  const id = ++dnrSeq;
-  try {
-    await dnr.updateSessionRules({
-      addRules: [{
-        id,
-        priority: 1,
-        action: {
-          type: 'modifyHeaders',
-          requestHeaders: [{ header: 'referer', operation: 'set', value: referer }],
-        },
-        condition: { urlFilter: '|' + url + '|', resourceTypes: DNR_RESOURCE_TYPES },
-      }],
-    });
-  } catch (_) {
-    return null; // DNR menolak (izin/URL aneh) -> jalan tanpa Referer
-  }
-  if (ttlMs > 0) {
-    setTimeout(() => {
-      try { chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: [id] }).catch(() => {}); } catch (_) {}
-    }, ttlMs);
-  }
-  return id;
-}
-
-/** Pasang aturan DNR Referer untuk SELURUH origin (dipakai perakit HLS: playlist,
- *  kunci AES, init, dan segmen bisa berada di host/path berbeda). Satu aturan per
- *  origin, dibiarkan hidup selama proses (ttlMs), lalu dicabut. */
-async function addOriginRefererRule(origin, referer, ttlMs = 900000) {
-  const dnr = chrome.declarativeNetRequest;
-  if (!dnr || !dnr.updateSessionRules) return null;
-  let base;
-  try { base = new URL(origin).origin; } catch { return null; }
-  if (!base || base === 'null' || !referer) return null;
-  const id = ++dnrSeq;
-  try {
-    await dnr.updateSessionRules({
-      addRules: [{
-        id,
-        priority: 1,
-        action: {
-          type: 'modifyHeaders',
-          requestHeaders: [{ header: 'referer', operation: 'set', value: referer }],
-        },
-        // '|' = anchor awal; cocok untuk semua path di origin itu
-        condition: { urlFilter: '|' + base + '/', resourceTypes: DNR_RESOURCE_TYPES },
-      }],
-    });
-  } catch (_) {
-    return null;
-  }
-  if (ttlMs > 0) {
-    setTimeout(() => {
-      try { chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: [id] }).catch(() => {}); } catch (_) {}
-    }, ttlMs);
-  }
-  return id;
-}
-
-/** Unduh lewat dokumen offscreen: isi file diverifikasi dulu (bukan HTML), lalu blob. */
-async function fetchViaExtension(url, pageUrl, filename) {
-  await ensureOffscreen();
-  return await withReferer(url, pageUrl, async () => {
-    try {
-      const r = await chrome.runtime.sendMessage({ flush: 'offscreen', type: 'FLUSH_BLOB_FETCH', url, filename });
-      return r || { ok: false, error: 'offscreen tidak menjawab' };
-    } catch (e) {
-      return { ok: false, error: 'offscreen gagal: ' + String((e && e.message) || e) };
-    }
-  });
-}
-
-function revokeBlobSoon(blobUrl) {
-  setTimeout(() => {
-    try { chrome.runtime.sendMessage({ flush: 'offscreen', type: 'FLUSH_BLOB_REVOKE', blobUrl }).catch(() => {}); } catch (_) {}
-  }, 90_000);
-}
-
-// ---------- smart download: probe content-type dulu, anti "download jadi html" ----------
-const EXT_CT = {
-  'video/mp4': 'mp4', 'video/webm': 'webm', 'video/x-matroska': 'mkv', 'video/quicktime': 'mov',
-  'audio/mpeg': 'mp3', 'audio/mp4': 'm4a', 'audio/aac': 'aac', 'audio/ogg': 'ogg', 'audio/flac': 'flac',
-  'application/vnd.apple.mpegurl': 'm3u8', 'application/dash+xml': 'mpd',
-  'text/vtt': 'vtt',
-};
-
-function extFromCt(ct) {
-  ct = String(ct || '').toLowerCase();
-  for (const k of Object.keys(EXT_CT)) if (ct.startsWith(k)) return EXT_CT[k];
-  return null;
-}
-
-/** HEAD/GET ringan: dapatkan content-type nyata tanpa mengunduh body. */
-async function probeContentType(url) {
-  try {
-    const r = await fetch(url, { method: 'HEAD', credentials: 'include' });
-    let ct = (r.headers.get('content-type') || '').toLowerCase();
-    if (!ct || r.status === 405 || r.status === 501) {
-      // server tolak HEAD -> ambil 1 byte saja
-      const r2 = await fetch(url, { headers: { Range: 'bytes=0-0' }, credentials: 'include' });
-      ct = (r2.headers.get('content-type') || '').toLowerCase();
-    }
-    return ct;
-  } catch (_) {
-    return '';
-  }
-}
-
-/** HTML? -> telusuri rantai embed sampai ketemu media nyata. */
-async function deepResolve(url, seedHtml) {
-  if (typeof FLUSH !== 'undefined' && FLUSH.scanHtmlDeep) {
-    return FLUSH.scanHtmlDeep(fetch, url, { maxFetch: 8, timeoutMs: 6000, seedHtml });
-  }
-  return []; // extract.js tidak termuat -> tidak bisa resolve
-}
-
-// Situs yang aliran videonya dirakit JavaScript / butuh signature + PO token:
-// tidak mungkin diambil langsung dari browser, login tidak menolong.
-const NEED_EXTRACTOR = [
-  ['youtube.com', 'YouTube'], ['youtu.be', 'YouTube'],
-  ['tiktok.com', 'TikTok'], ['instagram.com', 'Instagram'],
-  ['vimeo.com', 'Vimeo'], ['dailymotion.com', 'Dailymotion'],
-  ['soundcloud.com', 'SoundCloud'], ['bilibili.com', 'Bilibili'],
-  ['twitch.tv', 'Twitch'], ['facebook.com', 'Facebook'],
-  ['x.com', 'X/Twitter'], ['twitter.com', 'X/Twitter'],
-];
-
-/** Pesan untuk situs yang videonya dikunci tanda tangan/token (mustahil dari browser). */
-function extractorHint(pageUrl) {
-  let host = '';
-  try { host = new URL(pageUrl).hostname.replace(/^www\./, ''); } catch { return ''; }
-  const hit = NEED_EXTRACTOR.find(([d]) => host === d || host.endsWith('.' + d));
-  if (!hit) return '';
-  return `${hit[1]}: video dirakit JavaScript dan dikunci signature/PO token oleh penyedianya, `
-    + `jadi tidak bisa diambil dari browser — login pun tidak menolong. `
-    + `Coba unduh lewat aplikasi resmi situs itu, atau buka halaman lain yang menyajikan file videonya langsung.`;
-}
-
-/**
- * Unduh dengan jaminan bukan halaman HTML:
- *  1. probe content-type;
- *  2. kalau text/html -> deep resolve, pilih media terbaik;
- *  3. host CDN beda dengan host halaman -> ambil lewat konteks halaman (Referer benar);
- *  4. ekstensi filename disesuaikan content-type asli.
- */
-/** URL halaman asli (Referer) — popup mengirimnya, kalau tidak ada ambil dari tab. */
-async function pageUrlOf(msg) {
-  if (msg.pageUrl && /^https?:/i.test(msg.pageUrl)) return msg.pageUrl;
-  if (msg.tabId != null && msg.tabId >= 0 && chrome.tabs && chrome.tabs.get) {
-    try {
-      const t = await chrome.tabs.get(msg.tabId);
-      if (t && /^https?:/i.test(t.url || '')) return t.url;
-    } catch (_) { /* tab hilang */ }
-  }
-  return msg.url;
-}
-
-/** Bilibili: player memakai DASH (.m4s) yang video-saja dan kerap membalas 403
- *  untuk GET biasa. Halaman yang sama menyediakan MP4 utuh (ada suara) lewat
- *  playurl resmi. Panggilannya dijalankan DI DALAM halaman (MAIN world) supaya
- *  header asal-usulnya bilibili.com — permintaan dari origin ekstensi ditolak
- *  WAF Bilibili dengan HTTP 412. Satu permintaan saja, tanpa percobaan berulang. */
-async function resolveBilibiliMp4(pageUrl, tabId) {
-  const m = /(BV[0-9A-Za-z]{10})/.exec(String(pageUrl || ''));
-  if (!m || tabId == null || tabId < 0) return null;
-  if (!chrome.scripting || !chrome.scripting.executeScript) return null;
-  const bvid = m[1];
-  try {
-    const [out] = await chrome.scripting.executeScript({
-      target: { tabId },
-      world: 'MAIN',
-      func: async (bv) => {
-        const html = document.documentElement ? document.documentElement.innerHTML : '';
-        let cid = 0;
-        const mc = /"cid":(\d{6,})/.exec(html);
-        if (mc) cid = Number(mc[1]);
-        if (!cid) {
-          try { cid = (window.__INITIAL_STATE__ && (window.__INITIAL_STATE__.videoData || {}).cid) || (window.__INITIAL_STATE__ || {}).cid || 0; } catch (_) {}
-        }
-        if (!cid) return { ok: false, error: 'cid tidak ditemukan di halaman' };
-        const url = `https://api.bilibili.com/x/player/playurl?bvid=${bv}&cid=${cid}&fnval=1&qn=120&fnver=0&fourk=1`;
-        const r = await fetch(url, { credentials: 'include' });
-        if (r.status === 412) return { ok: false, blocked: true, error: 'HTTP 412 (kontrol keamanan Bilibili)' };
-        const j = await r.json().catch(() => null);
-        if (!j) return { ok: false, error: 'jawaban bukan JSON (HTTP ' + r.status + ')' };
-        if (j.code !== 0) return { ok: false, code: j.code, error: j.message || ('kode ' + j.code) };
-        const d = j.data && Array.isArray(j.data.durl) ? j.data.durl[0] : null;
-        if (!d || !d.url) return { ok: false, error: 'sumber mp4 tidak tersedia untuk video ini' };
-        return { ok: true, url: String(d.url), backup: (d.backup_url || [])[0] || '', quality: j.data.quality || 0, size: d.size || 0 };
-      },
-      args: [bvid],
-    });
-    const res = (out && out.result) || null;
-    if (!res || !res.ok) return res || null;
-    return res;
-  } catch (_) {
-    return null;
-  }
-}
-
-async function smartDownload(msg) {
-  const pageUrl = await pageUrlOf(msg); // URL halaman asli — dipakai sebagai Referer
-  let url = msg.url;
-  let resolvedFrom = null;
-  const hostOf = u => { try { return new URL(u).host; } catch { return ''; } };
-  const fromSource = msg.kind === 'video' || msg.kind === 'dash' || msg.kind === 'hls';
-
-  // HLS: yang ada di tangan kita playlist (.m3u8), bukan file. Rakit segmennya di
-  // offscreen (varian tertinggi = sumber, init+AES didukung) lalu picu unduhan.
-  if (msg.kind === 'hls' || /\.m3u8(?:[?#]|$)/i.test(String(url))) {
-    try {
-      const r = await startHlsDownload(msg.tabId ?? -1, url, msg.label || msg.title, msg.label, msg.filename);
-      return { ok: true, viaExtension: true, hls: true, filename: r.filename, size: r.size, segments: r.segments, resolvedFrom: pageUrl };
-    } catch (e) {
-      return { ok: false, error: 'HLS gagal dirakit: ' + String((e && e.message) || e) };
-    }
-  }
-  if (msg.kind === 'dash' || /\.mpd(?:[?#]|$)/i.test(String(url))) {
-    return { ok: false, error: 'Aliran DASH (.mpd) tidak didukung: manifest-nya memecah video jadi segmen terpisah tanpa indeks yang bisa digabung aman di browser.' };
-  }
-
-  // Bilibili: lompati m4s video-saja -> MP4 utuh (video+suara) dari playurl resmi.
-  if (fromSource && /(^|\.)bilibili\.com$/i.test(hostOf(pageUrl).replace(/:\d+$/, ''))) {
-    const bili = await resolveBilibiliMp4(pageUrl, msg.tabId);
-    if (bili && bili.blocked) {
-      return {
-        ok: false,
-        error: 'Bilibili menolak permintaan ini (HTTP 412 — kontrol keamanan). Muat ulang halaman videonya, tunggu sekitar satu menit, lalu ulangi.',
-      };
-    }
-    if (bili && bili.url) {
-      const got = await fetchViaExtension(bili.url, pageUrl, msg.filename);
-      if (got && got.ok && got.blobUrl) {
-        revokeBlobSoon(got.blobUrl);
-        return {
-          ok: true, viaExtension: true, bilibili: true, quality: bili.quality,
-          filename: got.filename || msg.filename, size: got.size, resolvedFrom: pageUrl,
-        };
-      }
-    }
-  }
-
-  // Sumber yang sudah dikenali penyadap/popup: ambil lewat konteks halaman DULU.
-  // fetch di service worker tidak bisa menyetel Referer, dan CDN hotlink membalas
-  // HTML 403 — dulu itu disalahartikan sebagai "bukan file media".
-  if (fromSource && msg.tabId != null && msg.tabId >= 0 && hostOf(url) !== hostOf(pageUrl)) {
-    // 1) jalur pasti: fetch dari origin ekstensi (bebas CORS) + Referer via DNR,
-    //    isi diverifikasi dulu supaya tidak ada "video.mp4" berisi HTML 403.
-    const extFetch = await fetchViaExtension(url, pageUrl, msg.filename);
-    if (extFetch && extFetch.ok && extFetch.blobUrl) {
-      // unduhan sudah dipicu dari dokumen offscreen (anchor + download)
-      revokeBlobSoon(extFetch.blobUrl);
-      return { ok: true, viaExtension: true, filename: extFetch.filename || msg.filename, size: extFetch.size, resolvedFrom: pageUrl };
-    }
-    const because = String((extFetch && extFetch.error) || '');
-    // CDN benar-benar menolak (HTTP 4xx/5xx atau balas HTML) -> jangan simpan file palsu.
-    // Sebelum menyerah, coba konteks halaman: cookie first-party + Referer asli sering
-    // jadi pembeda untuk CDN yang mengikat sesi (TikTok/Vimeo).
-    if (/HTTP \d{3}|bukan video|halaman HTML/i.test(because)) {
-      const viaPage = msg.tabId != null && msg.tabId >= 0 ? await downloadViaPage(msg.tabId, url, msg.filename) : null;
-      if (viaPage && viaPage.ok) {
-        return { ok: true, viaPage: true, filename: viaPage.filename || msg.filename, size: viaPage.size, resolvedFrom: pageUrl };
-      }
-      return {
-        ok: false,
-        error: `Sumber menolak unduhan lintas-host (${because}). Putar videonya sekali di halaman lalu ulangi; kalau tetap gagal, file ini memang dikunci hotlink.`,
-      };
-    }
-    // 2) unduhan native + properti referrer (streaming, tanpa batas memori)
-    try {
-      const id = await startDownload(url, msg.filename, { saveAs: !!msg.saveAs, tabId: msg.tabId, referrer: pageUrl });
-      return { ok: true, id, viaReferrer: true, filename: msg.filename, resolvedFrom: pageUrl };
-    } catch (_) { /* lanjut ke konteks halaman */ }
-    // 3) terakhir: konteks halaman (hanya jalan kalau CDN mengizinkan CORS)
-    const viaPage = await downloadViaPage(msg.tabId, url, msg.filename);
-    if (viaPage && viaPage.ok) return { ok: true, viaPage: true, filename: msg.filename, resolvedFrom: pageUrl };
-    return { ok: false, error: `Unduhan gagal: ${because || (viaPage && viaPage.error) || 'tidak diketahui'}` };
-  }
-
-  // jangan probe untuk URL yang sudah jelas media
-  const known = FLUSH_KIND_RE.test(url) || FLUSH_HINT_RE.test(url);
-  if (!known && !fromSource) {
-    const ct = await probeContentType(url);
-    const isHtml = /text\/html|application\/xhtml/.test(ct) || (!extFromCt(ct) && !FLUSH_KIND_RE.test(url) && !FLUSH_HINT_RE.test(url) && /html|^$/i.test(ct));
-    if (isHtml) {
-      // ini halaman player (detik.watch dkk) — cari media asli di dalamnya
-      const items = await deepResolve(url);
-      const best = (typeof FLUSH !== 'undefined' && FLUSH.pickBestMedia) ? FLUSH.pickBestMedia(items) : null;
-      if (!best) {
-        const hint = extractorHint(pageUrl);
-        if (hint) return { ok: false, error: hint, needExtractor: true };
-        return {
-          ok: false,
-          error: 'URL ini halaman HTML, bukan file media — video tidak ditemukan di dalamnya (butuh login/JS).',
-        };
-      }
-      resolvedFrom = url;
-      url = best.url;
-    }
-  }
-
-  // pastikan URL akhir benar-benar media; kalau masih HTML, coba lewat halaman dulu
-  if (!FLUSH_KIND_RE.test(url) && !FLUSH_HINT_RE.test(url)) {
-    const ct = await probeContentType(url);
-    if (/text\/html|application\/xhtml/.test(ct)) {
-      let pageErr = '';
-      if (msg.tabId != null && msg.tabId >= 0) {
-        const viaPage = await downloadViaPage(msg.tabId, url, msg.filename);
-        if (viaPage && viaPage.ok) return { ok: true, viaPage: true, filename: msg.filename, resolvedFrom: pageUrl };
-        pageErr = String((viaPage && viaPage.error) || '');
-      }
-      // content script tidak bisa dipakai (bukan ditolak CDN) -> masih ada harapan
-      // lewat chrome.downloads; kalau CDN-nya sendiri yang menolak, jangan buat file HTML.
-      const noPage = /halaman tidak bisa dipakai|tidak ada jawaban/i.test(pageErr);
-      if (!noPage) {
-        return { ok: false, error: 'Sumber menolak permintaan langsung (403) — video butuh login/cookie atau hotlink dikunci.' };
-      }
-    }
-  }
-
-  const ext = FLUSH_EXT(url);
-  // msg.filename dibuat popup dari URL lama — paksa ekstensinya ikut URL final
-  let filename = msg.filename
-    ? String(msg.filename).replace(/\.[A-Za-z0-9]{2,4}$/, '') + '.' + ext
-    : FLUSH_SAFE('video', msg.label, ext);
-
-  // CDN hotlink: host media beda dengan host halaman -> ambil lewat konteks halaman
-  // (Referer otomatis benar), fallback ke chrome.downloads kalau gagal.
-  const pageHost = (() => { try { return new URL(resolvedFrom || pageUrl).host; } catch { return ''; } })();
-  const mediaHost = (() => { try { return new URL(url).host; } catch { return ''; } })();
-  if (resolvedFrom && pageHost && mediaHost && pageHost !== mediaHost && msg.tabId != null && msg.tabId >= 0) {
-    const viaPage = await downloadViaPage(msg.tabId, url, filename);
-    if (viaPage && viaPage.ok) return { ok: true, viaPage: true, filename, resolvedFrom };
-  }
-
-  const id = await startDownload(url, filename, { saveAs: !!msg.saveAs, tabId: msg.tabId });
-  return { ok: true, id, filename, resolvedFrom };
-}
-
 // parse master playlist (inline supaya SW independen dari extract.js)
-function parseMaster(text, base) {
-  const lines = String(text).split(/\r?\n/);
+function parseMaster(text, baseUrl) {
   const out = [];
-  let pending = null;
-  for (const raw of lines) {
-    const line = raw.trim();
-    if (line.startsWith('#EXT-X-STREAM-INF:')) {
-      const attrs = line.slice('#EXT-X-STREAM-INF:'.length);
-      const bw = /BANDWIDTH=(\d+)/i.exec(attrs);
-      const res = /RESOLUTION=(\d+x\d+)/i.exec(attrs);
-      pending = { bandwidth: bw ? Number(bw[1]) : 0, resolution: res ? res[1] : '', label: res ? res[1].split('x')[1] + 'p' : 'auto' };
-    } else if (line && !line.startsWith('#') && pending) {
-      try { out.push({ url: new URL(line, base).href, ...pending, kind: 'hls' }); } catch (_) {}
-      pending = null;
+  const lines = text.split(/\r?\n/);
+  for (let i = 0; i < lines.length; i++) {
+    if (!/^#EXT-X-STREAM-INF:/i.test(lines[i])) continue;
+    const line = lines[i];
+    let url = '', label = '', resolution = '', bandwidth = 0;
+    const bw = /BANDWIDTH=(\d+)/i.exec(line);
+    if (bw) bandwidth = Number(bw[1]);
+    const res = /RESOLUTION=(\d+)x(\d+)/i.exec(line);
+    if (res) resolution = res[2] + 'p';
+    const name = /NAME="([^"]*)"/i.exec(line);
+    if (name) label = name[1];
+    for (let j = i + 1; j < lines.length && j < i + 6; j++) {
+      const t = lines[j].trim();
+      if (t && !t.startsWith('#')) { url = t; i = j; break; }
     }
+    if (!url) continue;
+    let abs = url;
+    try { abs = new URL(url, baseUrl).href; } catch (_) {}
+    if (!label) label = resolution || 'auto';
+    out.push({ url: abs, label, resolution, bandwidth });
   }
-  out.sort((a, b) => b.bandwidth - a.bandwidth);
   return out;
 }
