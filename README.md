@@ -21,7 +21,24 @@ Keduanya terhubung lewat **bridge WebSocket** lokal (`ws://127.0.0.1:6801`, pair
 
 ---
 
+## Tampilan app desktop
+
+**Jendela utama — daftar unduhan dengan status & progres per file:**
+
+![App desktop FLUSH — jendela utama Unduhan](desktop/docs/gui-main.png)
+
+**Tambah unduhan — URL file biasa maupun stream HLS/DASH:**
+
+![App desktop FLUSH — dialog tambah URL](desktop/docs/gui-add-dialog.png)
+
+---
+
 ## Tags, Releases & Packages
+
+**Update Des 2026** — rilis terbaru **`app-v0.6.0`**: aset `flush-0.6.0-setup.exe`
+(installer Windows, lengkap dengan checksum SHA-256) sudah live di
+[GitHub Releases](https://github.com/lutherrio25-svg/flush-video-downloader/releases).
+Tag aktif: `app-v0.4.0` … `app-v0.6.0` — tiap rilis punya installer sendiri.
 
 Rilis diberi tag **`app-v<semver>`** (contoh: `app-v0.6.0`) — push tag → GitHub Actions
 ([`build-installer.yml`](.github/workflows/build-installer.yml)) menjalankan test wajib
@@ -29,16 +46,12 @@ hijau → PyInstaller → Inno Setup → **Release otomatis** dengan aset instal
 
 ### Tags
 
-![Daftar tag](docs/shot-tags.png)
-
 | Skema tag | Arti |
 |---|---|
 | `app-v<semver>` | Rilis app desktop — memicu build installer + GitHub Release |
 | `v<semver>` (tanpa `app-`) | Tidak dipakai — jangan dikira rilis app |
 
 ### Releases
-
-![Halaman GitHub Releases](docs/shot-releases.png)
 
 Tiap rilis `app-v*` memuat:
 
@@ -80,6 +93,7 @@ flush-video-downloader/
 ├── desktop/            # app desktop (core/, gui/, tests/, packaging/, main.py)
 │   ├── core/           #   mesin unduh: probe, chunker, writer, resume, engine, m3u8
 │   ├── gui/            #   shell PySide6 (splash, window, dialog update)
+│   ├── docs/           #   screenshot app desktop (dipakai README ini)
 │   ├── packaging/      #   flush.spec (PyInstaller) + flush.iss (Inno Setup)
 │   └── tests/          #   suite unittest (wajib hijau sebelum rilis)
 └── .github/workflows/  # CI build installer (trigger: tag app-v*)
