@@ -1,0 +1,151 @@
+"""Smoke shell PySide6 (offscreen): window, tabel live, dialog, format."""
+
+from __future__ import annotations
+
+import os
+import tempfile
+import unittest
+from pathlib import Path
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")  # smoke headless
+
+from PySide6.QtWidgets import QApplication  # noqa: E402
+
+from core.jobs import JobManager  # noqa: E402
+from gui.add_dialog import AddDialog  # noqa: E402
+from gui.window import MainWindow, fmt_bytes, fmt_speed  # noqa: E402
+from tests.test_jobs import FakeRunner  # noqa: E402
+
+
+class TestGuiSmoke(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.out = Path(self.dir.name)
+        self.manager = JobManager(default_dir=self.out, runner=FakeRunner(steps=1, step_sleep=0.01))
+        self.manager.start()
+        self.addCleanup(self.dir.cleanup)
+        self.addCleanup(self.manager.stop)
+
+    def test_window_lists_jobs(self):
+        win = MainWindow(self.manager, rpc_port=6800)
+        gid = self.manager.submit("https://x/a.zip", name="a.zip")
+        win.refresh()
+        self.assertEqual(win.table.rowCount(), 1)
+        self.assertEqual(win.table.item(0, 0).text(), "a.zip")
+        self.assertEqual(win.table.item(0, 0).data(0x0100), gid)  # Qt.UserRole
+        self.assertIn("RPC :6800", win.status.text())
+        win.close()
+
+    def test_window_updates_progress(self):
+        win = MainWindow(self.manager)
+        gid = self.manager.submit("https://x/b", name="b.bin")
+        deadline_ok = False
+        for _ in range(100):
+            win.refresh()
+            if win.table.item(0, 2).text() not in ("-", "0"):
+                deadline_ok = True
+                break
+            self.app.processEvents()
+            import time as _t
+            _t.sleep(0.02)
+        self.assertTrue(deadline_ok)
+        win.close()
+
+    def test_dialog_detects_stream(self):
+        dialog = AddDialog(default_dir=str(self.out))
+        dialog.url_edit.setText("https://x/master.m3u8?token=1")
+        v = dialog.values()
+        self.assertEqual(v["kind"], "stream")
+        dialog.url_edit.setText("https://x/film.mp4")
+        self.assertEqual(dialog.values()["kind"], "file")
+        self.assertIsNone(dialog.values()["name"])
+
+    def test_selection_roundtrip(self):
+        win = MainWindow(self.manager)
+        gid = self.manager.submit("https://x/c")
+        win.refresh()
+        win.table.selectRow(0)
+        self.assertEqual(win._selected_gids(), [gid])
+        win.close()
+
+    def test_format_helpers(self):
+        self.assertEqual(fmt_bytes(0), "-")
+        self.assertEqual(fmt_bytes(1536), "1.5 KB")
+        self.assertEqual(fmt_speed(0), "-")
+        self.assertIn("/dtk", fmt_speed(1024))
+
+
+    def test_add_url_auto_kind_no_nav(self):
+        win = MainWindow(self.manager)
+        self.addCleanup(win.close)
+        # sidebar nav dibuang total (menu cuma berisi "Unduhan" — mengganggu)
+        self.assertIsNone(win.navigationInterface)
+        # "Cek Update" pindah ke menu Info di footer, beserta © STAR Corps Bks
+        texts = [a.text() for a in win._build_info_menu().actions()]
+        self.assertIn("Cek Update", texts)
+        self.assertTrue(any("STAR Corps Bks" in t for t in texts))
+        self.assertFalse(any("trademark" in t for t in texts))  # copyright cukup
+        self.assertTrue(any("v" in t for t in texts))  # baris versi
+
+        gid1 = win.add_url("https://example.com/film.mkv")
+        gid2 = win.add_url("https://example.com/master.m3u8?tok=1")
+        self.addCleanup(lambda: self.manager.remove(gid1))
+        self.addCleanup(lambda: self.manager.remove(gid2))
+        rows = {j["gid"]: j for j in self.manager.snapshot()}
+        self.assertEqual(rows[gid1]["kind"], "file")
+        self.assertEqual(rows[gid2]["kind"], "stream")
+
+        self.assertIsNone(win.add_url("ftp://bukan/http"))  # ditolak JobError → None
+        self.assertEqual(len(self.manager.snapshot()), 2)
+
+
+class TestSingleInstance(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
+
+    def test_acquire_forward_reply(self):
+        import uuid
+
+        from gui.instance import SingleInstance, forward
+
+        name = f"dc-test-{uuid.uuid4().hex[:8]}"
+        received: list = []
+        first = SingleInstance(name, on_invocation=lambda p, reply: (
+            received.append(p), reply({"ok": True, "gid": "abc"})))
+        self.addCleanup(first.close)
+        self.assertTrue(first.acquire())
+
+        second = SingleInstance(name)  # tidak boleh dapat slot kedua
+        self.assertFalse(second.acquire())
+
+        reply = forward({"url": "https://x/film.mp4", "cwd": "C:/x"}, name=name)
+        self.assertEqual(reply, {"ok": True, "gid": "abc"})
+        self.assertEqual(received[0]["url"], "https://x/film.mp4")
+
+    def test_forward_no_instance(self):
+        import uuid
+
+        from gui.instance import forward
+
+        self.assertIsNone(forward({"url": "x"}, name=f"dc-kosong-{uuid.uuid4().hex[:8]}"))
+
+    def test_handler_error_replied(self):
+        import uuid
+
+        from gui.instance import SingleInstance, forward
+
+        name = f"dc-test-{uuid.uuid4().hex[:8]}"
+        inst = SingleInstance(name, on_invocation=lambda p, reply: 1 / 0)
+        self.addCleanup(inst.close)
+        self.assertTrue(inst.acquire())
+        reply = forward({"url": "x"}, name=name)
+        self.assertIn("error", reply)
+
+
+if __name__ == "__main__":
+    unittest.main()

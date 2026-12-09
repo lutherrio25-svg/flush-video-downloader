@@ -1,0 +1,157 @@
+"""Jendela utama: daftar tugas live + toolbar kontrol."""
+
+from __future__ import annotations
+
+import time
+
+from PySide6.QtCore import QTimer, Qt
+from PySide6.QtWidgets import (
+    QLabel, QMainWindow, QMessageBox, QStyle, QTableWidget,
+    QTableWidgetItem, QToolBar,
+)
+
+from core.jobs import JobError, JobManager
+from gui.add_dialog import AddDialog
+
+STATUS_LABEL = {
+    "waiting": "menunggu", "active": "aktif", "paused": "jeda",
+    "complete": "selesai", "error": "gagal", "removed": "dihapus",
+}
+COLS = ("Nama", "Status", "Progres", "Kecepatan", "Ukuran", "Folder")
+
+
+def fmt_bytes(n: float | None) -> str:
+    if not n:
+        return "-"
+    for unit in ("B", "KB", "MB", "GB", "TB"):
+        if n < 1024:
+            return f"{n:.1f} {unit}"
+        n /= 1024
+    return f"{n:.1f} PB"
+
+
+def fmt_speed(bps: float) -> str:
+    return f"{fmt_bytes(bps)}/dtk" if bps > 0 else "-"
+
+
+class MainWindow(QMainWindow):
+    def __init__(self, manager: JobManager, *, rpc_port: int | None = None) -> None:
+        super().__init__()
+        self.manager = manager
+        self.rpc_port = rpc_port
+        self.setWindowTitle("dc — downloader multi-protokol")
+        self.resize(980, 520)
+
+        self._build_toolbar()
+        self.table = QTableWidget(0, len(COLS))
+        self.table.setHorizontalHeaderLabels(COLS)
+        self.table.setSelectionBehavior(QTableWidget.SelectRows)
+        self.table.setEditTriggers(QTableWidget.NoEditTriggers)
+        self.table.verticalHeader().setVisible(False)
+        self.setCentralWidget(self.table)
+
+        self.status = QLabel("siap")
+        self.statusBar().addPermanentWidget(self.status)
+
+        self.timer = QTimer(self)
+        self.timer.timeout.connect(self.refresh)
+        self.timer.start(300)
+        self.refresh()
+
+    # ------------------------------------------------------------------ toolbar
+
+    def _build_toolbar(self) -> None:
+        bar = QToolBar("kontrol")
+        bar.setMovable(False)
+        self.addToolBar(bar)
+        style = self.style()
+
+        def action(text, icon, slot):
+            act = bar.addAction(style.standardIcon(icon), text)
+            act.triggered.connect(slot)
+            return act
+
+        action("Tambah URL", QStyle.SP_FileDialogNewFolder, self.on_add)
+        action("Jeda", QStyle.SP_MediaPause, lambda: self._per_selected("pause"))
+        action("Lanjut", QStyle.SP_MediaPlay, lambda: self._per_selected("unpause"))
+        action("Hapus", QStyle.SP_TrashIcon, lambda: self._per_selected("remove"))
+
+    # ------------------------------------------------------------------ aksi
+
+    def on_add(self) -> None:
+        dialog = AddDialog(self, default_dir=self.manager.default_dir)
+        if dialog.exec() != AddDialog.Accepted:
+            return
+        v = dialog.values()
+        if not v["url"]:
+            return
+        try:
+            self.manager.submit(v["url"], dest_dir=v["dest_dir"],
+                                name=v["name"], kind=v["kind"])
+        except JobError as e:
+            QMessageBox.warning(self, "Gagal", str(e))
+        self.refresh()
+
+    def _selected_gids(self) -> list[str]:
+        gids = []
+        for index in self.table.selectionModel().selectedRows():
+            item = self.table.item(index.row(), 0)
+            if item is not None:
+                gids.append(item.data(Qt.UserRole))
+        return gids
+
+    def _per_selected(self, action: str) -> None:
+        for gid in self._selected_gids():
+            try:
+                getattr(self.manager, action)(gid)
+            except JobError:
+                pass
+        self.refresh()
+
+    # ------------------------------------------------------------------ refresh
+
+    def refresh(self) -> None:
+        rows = self.manager.snapshot()
+        selected = set(self._selected_gids())
+
+        self.table.setRowCount(len(rows))
+        for r, job in enumerate(rows):
+            total = job.get("total_bytes") or 0
+            done = job.get("completed_bytes") or 0
+            pct = f"{done * 100 // total}%" if total else (
+                fmt_bytes(done) if done else "-")
+            cells = [
+                job.get("name") or job["url"].rsplit("/", 1)[-1] or job["url"],
+                STATUS_LABEL.get(job["status"], job["status"]),
+                pct,
+                fmt_speed(job.get("speed_bps") or 0),
+                fmt_bytes(total),
+                job["dest_dir"],
+            ]
+            for c, text in enumerate(cells):
+                item = QTableWidgetItem(text)
+                if c == 0:
+                    item.setData(Qt.UserRole, job["gid"])
+                self.table.setItem(r, c, item)
+            if job["gid"] in selected:
+                self.table.selectRow(r)
+
+        counts = self.manager.counts()
+        port_txt = f" | RPC :{self.rpc_port}" if self.rpc_port else ""
+        self.status.setText(
+            f"aktif {counts['active']} · menunggu {counts['waiting']} · "
+            f"selesai {counts['complete']} · gagal {counts['error']}{port_txt} | "
+            f"{fmt_speed(self.manager.total_speed())}"
+        )
+
+    # ------------------------------------------------------------------ tray
+
+    def closeEvent(self, event) -> None:
+        tray = getattr(self.window(), "tray", None) or getattr(self, "tray", None)
+        if tray is not None and tray.isVisible():
+            self.hide()
+            tray.showMessage("dc", "Masih berjalan di system tray",
+                             self.style().standardIcon(QStyle.SP_ComputerIcon), 2000)
+            event.ignore()
+        else:
+            event.accept()

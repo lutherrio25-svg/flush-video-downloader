@@ -1,0 +1,61 @@
+"""Entry GUI: QApplication + jendela utama + system tray + RPC/bridge aktif."""
+
+from __future__ import annotations
+
+import sys
+
+from PySide6.QtGui import QAction, QIcon
+from PySide6.QtWidgets import QApplication, QMenu, QStyle, QSystemTrayIcon
+
+from core.jobs import JobManager
+from core.rpc import RpcServer, RpcService
+from gui.window import MainWindow
+
+
+class Tray(QSystemTrayIcon):
+    def __init__(self, window: MainWindow) -> None:
+        icon = window.style().standardIcon(QStyle.SP_ComputerIcon)
+        super().__init__(icon, window)
+        self.window = window
+        self.setToolTip("dc — downloader multi-protokol")
+
+        menu = QMenu()
+        open_action = QAction("Buka jendela", menu)
+        open_action.triggered.connect(self.show_window)
+        quit_action = QAction("Keluar", menu)
+        quit_action.triggered.connect(QApplication.quit)
+        menu.addAction(open_action)
+        menu.addSeparator()
+        menu.addAction(quit_action)
+        self.setContextMenu(menu)
+        self.activated.connect(self._on_activated)
+
+    def _on_activated(self, reason) -> None:
+        if reason == QSystemTrayIcon.Trigger:
+            self.show_window()
+
+    def show_window(self) -> None:
+        self.window.showNormal()
+        self.window.raise_()
+        self.window.activateWindow()
+
+
+def run_gui(manager: JobManager, *, rpc_port: int = 6800, secret: str = "") -> int:
+    app = QApplication.instance() or QApplication(sys.argv)
+    app.setApplicationName("dc")
+    app.setQuitOnLastWindowClosed(False)
+
+    server = RpcServer(RpcService(manager, secret=secret), port=rpc_port)
+    port = server.start()
+
+    window = MainWindow(manager, rpc_port=port)
+    tray = None
+    if QSystemTrayIcon.isSystemTrayAvailable():
+        tray = Tray(window)
+        tray.show()
+        window.tray = tray
+    window.show()
+
+    code = app.exec()
+    server.stop()
+    return code

@@ -1,0 +1,15 @@
+# venv & build artefak
+.venv/
+build/
+dist/
+dist-exe/
+__pycache__/
+*.pyc
+
+# log & state lokal
+*.log
+.cache/
+dc-jobs.json
+
+# OS
+Thumbs.db
