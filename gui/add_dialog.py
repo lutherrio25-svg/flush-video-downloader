@@ -4,11 +4,47 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QDialog, QDialogButtonBox, QFileDialog, QFormLayout,
-    QHBoxLayout, QPushButton,
+    QHBoxLayout, QListWidget, QListWidgetItem, QPushButton, QVBoxLayout,
 )
 from qfluentwidgets import LineEdit
+
+
+class SourceDialog(QDialog):
+    """Pilih sumber media hasil deteksi halaman web (paritas popup ekstensi).
+
+    Tiap baris: label · jenis · asal parser. Pilihan tersimpan di UserRole.
+    """
+
+    def __init__(self, sources: list[dict], parent=None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Pilih Sumber")
+        self.resize(560, 320)
+
+        self.listw = QListWidget(self)
+        for src in sources:
+            label = src.get("label") or src.get("url", "(tanpa nama)")
+            kind = src.get("kind") or "?"
+            origin = src.get("from") or "?"
+            item = QListWidgetItem(f"{label}   ·   {kind}   ·   {origin}")
+            item.setData(Qt.UserRole, src)
+            self.listw.addItem(item)
+        self.listw.setCurrentRow(0)
+        self.listw.itemDoubleClicked.connect(self.accept)
+
+        buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+
+        layout = QVBoxLayout(self)
+        layout.addWidget(self.listw)
+        layout.addWidget(buttons)
+
+    def chosen(self) -> dict | None:
+        item = self.listw.currentItem()
+        return item.data(Qt.UserRole) if item is not None else None
 
 
 class AddDialog(QDialog):

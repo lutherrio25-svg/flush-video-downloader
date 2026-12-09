@@ -20,7 +20,7 @@ from qfluentwidgets import (
 from core.jobs import JobError, JobManager
 from core.update import CheckResult, check_for_update
 from core.version import __version__
-from gui.add_dialog import AddDialog
+from gui.add_dialog import AddDialog, SourceDialog
 from gui.brand import BRAND_ACCENT, BRAND_NAME, brand_icon
 
 STATUS_LABEL = {
@@ -232,12 +232,77 @@ class MainWindow(FluentWindow):
         v = dialog.values()
         if not v["url"]:
             return
+        self._submit_resolved(v, picker=True)
+
+    # ------------------------------------------------------- submit + resolve
+
+    def _submit_job(self, url: str, v: dict, *, kind: str | None = None,
+                    referer: str | None = None) -> bool:
+        headers = {"Referer": referer} if referer else None
         try:
-            self.manager.submit(v["url"], dest_dir=v["dest_dir"],
-                                name=v["name"], kind=v["kind"])
+            self.manager.submit(url, dest_dir=v["dest_dir"], name=v["name"],
+                                kind=kind or v["kind"], headers=headers)
         except JobError as e:
             QMessageBox.warning(self, "Gagal", str(e))
+            return False
         self.refresh()
+        return True
+
+    def _submit_resolved(self, v: dict, *, picker: bool) -> None:
+        """Submit dengan resolve halaman webhost (GUI tidak freeze).
+
+        URL media langsung → submit apa adanya. URL halaman → scan di thread
+        background + poll via QTimer; kalau beberapa sumber dan `picker`,
+        user memilih lewat SourceDialog (paritas popup ekstensi).
+        """
+        from core.resolve import is_direct_media, job_kind_for, pick_best, resolve_sync
+
+        url = v["url"]
+        if is_direct_media(url):
+            self._submit_job(url, v)
+            return
+
+        self._notify("Memindai halaman…", url, duration=2500)
+        box: dict = {}
+
+        def work() -> None:
+            try:
+                box["sources"] = resolve_sync(url)
+            except Exception as e:  # noqa: BLE001 — ditampilkan, fallback
+                box["error"] = e
+            finally:
+                box["done"] = True
+
+        threading.Thread(target=work, daemon=True).start()
+
+        def poll() -> None:
+            if not box.get("done"):
+                QTimer.singleShot(150, poll)
+                return
+            sources = box.get("sources")
+            if sources is None:
+                self._notify("Resolve gagal", str(box.get("error")), kind="warn")
+                self._submit_job(url, v)  # fallback: URL apa adanya
+                return
+            if not sources:
+                self._notify("Tidak terdeteksi",
+                             "tidak ada sumber media — pakai URL apa adanya",
+                             kind="warn")
+                self._submit_job(url, v)
+                return
+            best = pick_best(sources) or sources[0]
+            if picker and len(sources) > 1:
+                dlg = SourceDialog(sources, self)
+                if dlg.exec() != SourceDialog.Accepted:
+                    return
+                best = dlg.chosen() or best
+            self._submit_job(best["url"], v, kind=job_kind_for(best), referer=url)
+            self._notify("Sumber terdeteksi",
+                         f"{best.get('label') or best.get('url')} "
+                         f"({best.get('kind', '?')})",
+                         kind="update")
+
+        QTimer.singleShot(0, poll)
 
     def _selected_gids(self) -> list[str]:
         gids = []
@@ -258,14 +323,36 @@ class MainWindow(FluentWindow):
     # ------------------------------------------------------------------ tambah cepat
 
     def add_url(self, url: str) -> str | None:
-        """Tambah URL cepat (drag-drop / forward) — jenis terdeteksi otomatis."""
+        """Tambah URL cepat (drag-drop / forward) — resolve + jenis otomatis.
+
+        URL halaman webhost di-resolve (sync — batch drag-drop kecil, kontrak
+        return gid tetap); URL media langsung langsung di-submit tanpa jaringan.
+        """
+        from core.resolve import (ResolveError, is_direct_media, job_kind_for,
+                                  pick_best, resolve_sync)
+
         if not url.startswith(("http://", "https://")):
             return None  # sementara hanya http(s); protokol lain menyusul
+        headers: dict[str, str] | None = None
         low = url.lower().split("?")[0]
         kind = "stream" if low.endswith((".m3u8", ".mpd")) else "file"
+        if not is_direct_media(url):
+            QGuiApplication.setOverrideCursor(Qt.WaitCursor)
+            try:
+                sources = resolve_sync(url)
+            except ResolveError as e:
+                self._notify("Resolve gagal", str(e), kind="warn")
+                sources = []
+            finally:
+                QGuiApplication.restoreOverrideCursor()
+            if sources:
+                best = pick_best(sources) or sources[0]
+                headers = {"Referer": url}
+                url = best["url"]
+                kind = job_kind_for(best)
         try:
             return self.manager.submit(url, dest_dir=self.manager.default_dir,
-                                       kind=kind)
+                                       kind=kind, headers=headers)
         except JobError:
             return None
         finally:

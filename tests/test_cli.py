@@ -90,6 +90,65 @@ class TestCliHelpers(unittest.TestCase):
         with self.assertRaises(ValueError):
             parse_headers([": nilai-tanpa-nama"])
 
+    def test_no_resolve_flag_exists(self):
+        from main import build_parser
+
+        args = build_parser().parse_args(
+            ["https://x/y", "--no-resolve", "--emulation", "chrome"])
+        self.assertTrue(args.no_resolve)
+
+    def test_resolve_cli_url_rewrites_to_best_source(self):
+        import types
+
+        from core import resolve as R
+        from main import _resolve_cli_url
+
+        self.addCleanup(setattr, R, "resolve_sync", R.resolve_sync)
+        R.resolve_sync = lambda url, headers=None: [
+            {"url": "https://cdn/low.mp4", "label": "480p", "kind": "video",
+             "from": "source-tags"},
+            {"url": "https://cdn/master.m3u8", "label": "1080p", "kind": "hls",
+             "from": "config-file"},
+        ]
+        # Aturan pick_best_media (identik ekstensi): file video > stream,
+        # skor 300+48=348 (480p mp4) vs 200+108=308 (hls 1080p) → file menang.
+        args = types.SimpleNamespace(url="https://detik.watch/abc",
+                                     stream=False, name=None)
+        headers: dict[str, str] = {}
+        args = _resolve_cli_url(args, headers)
+        self.assertEqual(args.url, "https://cdn/low.mp4")
+        self.assertFalse(args.stream)
+        self.assertEqual(headers["Referer"], "https://detik.watch/abc")
+
+    def test_resolve_cli_url_fallback_when_empty(self):
+        import types
+
+        from core import resolve as R
+        from main import _resolve_cli_url
+
+        self.addCleanup(setattr, R, "resolve_sync", R.resolve_sync)
+        R.resolve_sync = lambda url, headers=None: []
+        args = types.SimpleNamespace(url="https://detik.watch/zzz",
+                                     stream=False, name=None)
+        args = _resolve_cli_url(args, {})
+        self.assertEqual(args.url, "https://detik.watch/zzz")
+        self.assertFalse(args.stream)
+
+    def test_resolve_cli_url_keeps_user_referer(self):
+        import types
+
+        from core import resolve as R
+        from main import _resolve_cli_url
+
+        self.addCleanup(setattr, R, "resolve_sync", R.resolve_sync)
+        R.resolve_sync = lambda url, headers=None: [
+            {"url": "https://cdn/v.mp4", "label": "720p", "kind": "video",
+             "from": "direct"}]
+        args = types.SimpleNamespace(url="https://x/page", stream=False, name=None)
+        headers = {"Referer": "https://custom.ref/"}
+        args = _resolve_cli_url(args, headers)
+        self.assertEqual(headers["Referer"], "https://custom.ref/")
+
 
 class TestCliEndToEnd(unittest.TestCase):
     @classmethod

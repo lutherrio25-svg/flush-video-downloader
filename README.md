@@ -20,6 +20,7 @@ multithread, resume, auto-update. Lisensi **MIT © 2026 STAR Corps Bks**.
 | 3c | poles GUI (context menu, drag-drop URL, nav expand) + repair stream (sidx hierarkis → strip + mux ulang + **verifikasi hasil**) | ✅ **195/195 test** + smoke DASH E2E terverifikasi (h264 854×480 + AAC, 597 dtk) |
 | 4 | Packaging Windows "jadi software": PyInstaller one-folder (`flush.exe` + `flush-window.exe`, ffmpeg shared + N_m3u8DL-RE bundled) + Inno Setup installer — software di Program Files, unduhan default ke Downloads user, state ke `%LOCALAPPDATA%\flush` | ✅ **203/203 test** + smoke exe beku (PATH kosong, SHA-256 identik) + installer `flush-0.3.0-setup.exe` |
 | 5 | Splash startup gaya AVC (progress = persiapan nyata: muat riwayat, cek alat, RPC, UI) + dialog update modal + **update otomatis** (unduh installer → sha256 → setup silent in-place → relaunch) + Info footer (versi, © STAR Corps Bks, Cek Update) | ✅ **240/240 test** + smoke GUI live (splash, dialog update, tanpa sidebar nav) + installer `flush-0.4.0-setup.exe` |
+| 6 | Ekstraktor halaman webhost: URL halaman → deteksi sumber media (parser flashvars KVS, config player, JSON social, og:meta, YouTube) + telusuri embed & endpoint API → unduh otomatis (CLI `dc <url>`, GUI "Tambah URL" dengan dialog pilihan sumber) | ✅ **299/299 test** (port pustaka ekstraksi ekstensi, token X divalidasi lawan node.js) |
 
 ## Tampilan
 

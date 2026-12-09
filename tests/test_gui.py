@@ -147,6 +147,56 @@ class TestPlainNotes(unittest.TestCase):
         self.assertEqual(plain_notes("  \n\n\n\nisi\n\n\n\n  "), "isi")
 
 
+class TestResolveAddUrl(unittest.TestCase):
+    """Wiring resolve halaman → submit (paritas webhost ekstensi)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.out = Path(self.dir.name)
+        self.manager = JobManager(
+            default_dir=self.out, runner=FakeRunner(steps=1, step_sleep=0.01))
+        self.manager.start()
+        self.addCleanup(self.dir.cleanup)
+        self.addCleanup(self.manager.stop)
+
+    def test_add_url_resolves_page_with_referer(self):
+        """URL halaman → resolve → job pakai media asli + Referer halaman."""
+        from core import resolve as R
+
+        self.addCleanup(setattr, R, "resolve_sync", R.resolve_sync)
+        R.resolve_sync = lambda url, headers=None: [
+            {"url": "https://cdn/film.mp4", "label": "720p", "kind": "video",
+             "from": "config-file"}]
+        win = MainWindow(self.manager)
+        self.addCleanup(win.close)
+        gid = win.add_url("https://detik.watch/abc")
+        self.assertIsNotNone(gid)
+        job = self.manager.get(gid)
+        self.assertEqual(job.url, "https://cdn/film.mp4")
+        self.assertEqual(job.headers.get("Referer"), "https://detik.watch/abc")
+        self.manager.remove(gid)
+
+    def test_add_url_direct_skips_resolve(self):
+        """URL media langsung → tanpa resolve (cepat, tanpa jaringan)."""
+        from core import resolve as R
+
+        def bocor(url, headers=None):
+            raise AssertionError("resolve tidak boleh dipanggil untuk URL langsung")
+
+        self.addCleanup(setattr, R, "resolve_sync", R.resolve_sync)
+        R.resolve_sync = bocor
+        win = MainWindow(self.manager)
+        self.addCleanup(win.close)
+        gid = win.add_url("https://example.com/film2.mkv")
+        self.assertIsNotNone(gid)
+        self.assertEqual(self.manager.get(gid).url, "https://example.com/film2.mkv")
+        self.manager.remove(gid)
+
+
 class TestSingleInstance(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

@@ -72,6 +72,42 @@ def parse_headers(items: list[str]) -> dict[str, str]:
     return out
 
 
+def _is_direct_url(url: str) -> bool:
+    """URL media langsung (ber-ekstensi media) → tak perlu scan halaman."""
+    from core.resolve import is_direct_media
+
+    return is_direct_media(url)
+
+
+def _resolve_cli_url(args, headers: dict[str, str]):
+    """Scan halaman webhost → ganti args.url dengan sumber media terbaik.
+
+    Gagal atau tidak ada sumber → URL dipakai apa adanya (fallback aman).
+    """
+    from core.resolve import ResolveError, job_kind_for, pick_best, resolve_sync
+
+    page_url = args.url
+    try:
+        sources = resolve_sync(page_url, headers=headers or None)
+    except ResolveError as e:
+        print(f"warning: resolve halaman gagal ({e}) — pakai URL apa adanya",
+              file=sys.stderr)
+        return args
+    if not sources:
+        print("info: tidak ada sumber media terdeteksi — pakai URL apa adanya",
+              file=sys.stderr)
+        return args
+    best = pick_best(sources) or sources[0]
+    print(f"halaman terdeteksi → {best.get('label') or '-'} "
+          f"({best.get('kind', '?')}, dari {best.get('from', '?')}) "
+          f"— {len(sources)} sumber")
+    headers.setdefault("Referer", page_url)
+    args.url = best["url"]
+    if job_kind_for(best) == "stream":
+        args.stream = True
+    return args
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="flush",
@@ -90,6 +126,8 @@ def build_parser() -> argparse.ArgumentParser:
                    help="profil TLS fingerprint: auto|chrome|chrome131|firefox|… (default: auto)")
     p.add_argument("--no-accel", action="store_true", help="matikan auto speed-up")
     p.add_argument("--force", action="store_true", help="timpa file tujuan yang sudah ada")
+    p.add_argument("--no-resolve", action="store_true",
+                   help="jangan resolve URL halaman webhost — pakai URL apa adanya")
     p.add_argument("--probe", action="store_true", help="tampilkan info file lalu keluar")
     p.add_argument("--stream", action="store_true",
                    help="paksa mode stream (HLS/DASH via N_m3u8DL-RE)")
@@ -182,6 +220,13 @@ def main(argv: list[str] | None = None) -> int:
     if not args.url:
         print("error: url wajib diisi (atau pakai --serve / --gui)", file=sys.stderr)
         return EXIT_USAGE
+
+    # ---------- resolve halaman webhost → sumber media asli ----------
+    # URL halaman (tanpa ekstensi media) di-scan dulu: parser mendeteksi
+    # flashvars/config player/JSON social/og:meta + endpoint embed →
+    # URL media asli. URL media langsung dilewat tanpa resolve.
+    if not args.no_resolve and not _is_direct_url(args.url):
+        args = _resolve_cli_url(args, headers)
 
     transport = WreqTransport(build_client(ClientConfig(emulation=args.emulation)))
     config = EngineConfig(
