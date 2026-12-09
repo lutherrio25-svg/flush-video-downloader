@@ -122,6 +122,31 @@ class TestGuiSmoke(unittest.TestCase):
         self.assertEqual(len(self.manager.snapshot()), 2)
 
 
+class TestPlainNotes(unittest.TestCase):
+    """Markdown catatan rilis → teks polos (bug demo: '**Full Changelog**')."""
+
+    def test_real_world_changelog_line(self):
+        from gui.updatedialog import plain_notes
+
+        raw = ("**Full Changelog**: "
+               "https://github.com/x/y/compare/app-v0.4.1...app-v0.4.2")
+        self.assertEqual(
+            plain_notes(raw),
+            "Full Changelog: "
+            "https://github.com/x/y/compare/app-v0.4.1...app-v0.4.2")
+
+    def test_markdown_forms(self):
+        from gui.updatedialog import plain_notes
+
+        self.assertEqual(plain_notes("`code`"), "code")
+        self.assertEqual(plain_notes("__tebal__"), "tebal")
+        self.assertEqual(plain_notes("### Fitur\n- A\n* B"), "Fitur\n• A\n• B")
+        self.assertEqual(plain_notes("[lihat](https://x)"), "lihat (https://x)")
+        self.assertEqual(plain_notes("[](https://x)"), "https://x")
+        self.assertEqual(plain_notes("<!-- generated -->isi"), "isi")
+        self.assertEqual(plain_notes("  \n\n\n\nisi\n\n\n\n  "), "isi")
+
+
 class TestSingleInstance(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

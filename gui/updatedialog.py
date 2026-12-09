@@ -44,6 +44,30 @@ QPushButton#x { background: transparent; border: none; color: #9a9a9a; font-size
 """
 
 
+def plain_notes(text: str) -> str:
+    """Rapikan catatan rilis markdown GitHub → teks polos yang enak dibaca.
+
+    `**tebal**`, `*miring*`, `` `kode` ``, `[teks](url)`, heading `#`, dan
+    bullet `-`/`*` dikonversi; komentar HTML dibuang. Output = teks biasa
+    (bukan rich text) supaya karakter aneh tidak diinterpretasi Qt.
+    """
+    import re
+
+    out = re.sub(r"<!--.*?-->", "", text, flags=re.DOTALL)          # komentar GH
+    out = re.sub(r"\[([^\]]*)\]\(([^)]+)\)",
+                 lambda m: m.group(2) if not m.group(1).strip()
+                 or m.group(1).strip() == m.group(2) else
+                 f"{m.group(1).strip()} ({m.group(2)})", out)       # link
+    out = re.sub(r"\*\*(.+?)\*\*", r"\1", out)                      # tebal
+    out = re.sub(r"__(.+?)__", r"\1", out)
+    out = re.sub(r"`([^`]+)`", r"\1", out)                          # kode inline
+    out = re.sub(r"(?m)^#{1,6}\s*", "", out)                        # heading
+    out = re.sub(r"(?m)^[*-]\s+", "• ", out)                        # bullet
+    out = re.sub(r"\*([^*\n]+)\*", r"\1", out)                      # miring
+    out = re.sub(r"\n{3,}", "\n\n", out)                            # rapikan spasi
+    return out.strip()
+
+
 class UpdateDialog(QDialog):
     """Modal di atas jendela induk (dengan overlay gelap seperti AVC)."""
 
@@ -93,7 +117,8 @@ class UpdateDialog(QDialog):
 
         self.notes = QLabel(self, objectName="body")
         self.notes.setWordWrap(True)
-        self.notes.setText(update.notes.strip()
+        self.notes.setTextFormat(Qt.PlainText)  # teks polos, bukan rich text
+        self.notes.setText(plain_notes(update.notes)
                            or "Perbaikan dan peningkatan. Lihat halaman rilis "
                               "untuk detail lengkap.")
         lay.addWidget(self.notes)
