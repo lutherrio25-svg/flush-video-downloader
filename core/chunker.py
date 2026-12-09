@@ -1,6 +1,6 @@
 """Chunker — pembagian & penataan byte-range (murni logika, tanpa I/O).
 
-Clean-room implementation (MIT © 2026 STAR Corps Bks).
+(MIT © 2026 STAR Corps Bks).
 Konvensi: rentang [start, end) — `end` EKSKLUSIF (GHD3 memakai end inklusif;
 semua aritmetika di modul ini konsisten eksklusif, jadi bebas off-by-one).
 

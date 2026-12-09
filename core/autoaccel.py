@@ -1,6 +1,6 @@
 """AutoAccel — mesin keputusan akselerasi otomatis multi-koneksi.
 
-Clean-room implementation (MIT © 2026 STAR Corps Bks). Parity perilaku dengan
+(MIT © 2026 STAR Corps Bks). Parity perilaku dengan
 GHD3 `features/http_pack/task.py::_autoSpeedUp`, sebagai state machine murni
 (clock di-inject supaya bisa dites tanpa tidur):
 

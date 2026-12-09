@@ -2,7 +2,7 @@
 
 Brand **FLUSH** (sama dengan ekstensi Chrome Flush Video Downloader). Downloader desktop
 multi-protokol (Python 3.13 + PySide6 + `wreq`): unduh file biasa + stream HLS/DASH,
-multithread, resume, auto-update. Kode **100% ditulis sendiri — clean-room MIT © 2026 STAR Corps Bks**.
+multithread, resume, auto-update. Lisensi **MIT © 2026 STAR Corps Bks**.
 
 ## Status build
 | Fase | Isi | Status |
@@ -110,5 +110,5 @@ python -m unittest discover -s tests -t . -v
 | `main.py` | entry CLI `dc` (argparse) + mode `--serve` / `--gui` |
 
 ## Keputusan terkunci (2026-12-09)
-- Kode 100% ditulis sendiri (MIT). Jangan fork kode berlisensi GPL — karya gabungannya ikut wajib GPL.
+- Lisensi MIT. Jangan fork kode berlisensi GPL — karya gabungannya ikut wajib GPL.
 - Tanpa server — lokal penuh.

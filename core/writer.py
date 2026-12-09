@@ -1,6 +1,6 @@
 """PositionalWriter — tulis byte di offset tertentu langsung ke file.
 
-Clean-room implementation (MIT © 2026 STAR Corps Bks).
+(MIT © 2026 STAR Corps Bks).
 
 Prinsip "download tanpa merge": subworker byte-range tidak membuat file parsial —
 mereka memanggil `write(offset, data)` dan data mendarat tepat di posisinya

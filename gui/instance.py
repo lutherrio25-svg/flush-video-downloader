@@ -1,4 +1,4 @@
-"""Single-instance + forward antar proses — clean-room (MIT © 2026 STAR Corps Bks).
+"""Single-instance + forward antar proses (MIT © 2026 STAR Corps Bks).
 
 Pola GHD3 (`app/platform/instance.py`): named pipe per-user via QLocalServer;
 proses kedua mengirim JSON `{"argv", "cwd"}` lalu keluar. Instance primer

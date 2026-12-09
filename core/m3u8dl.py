@@ -2,7 +2,7 @@
 
 Arsitektur sama dengan GHD3: unduh HLS/DASH/SmoothStreaming diserahkan ke
 N_m3u8DL-RE (decrypt AES/CENC, segmen paralel, live), mux final via ffmpeg.
-Kode wrapper ini clean-room; flag diambil dari `--help` biner v0.6.0-beta
+Flag diambil dari `--help` biner v0.6.0-beta
 (bukan tebakan). Biner dicari di: argumen eksplisit → env DC_M3U8DL →
 PATH → `tools/N_m3u8DL-RE/` di sebelah paket ini.
 """

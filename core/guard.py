@@ -1,6 +1,6 @@
 """Guard unduhan — proteksi integritas sebelum data ditulis ke disk.
 
-Clean-room implementation (MIT © 2026 STAR Corps Bks).
+(MIT © 2026 STAR Corps Bks).
 Referensi spesifikasi: RFC 9110 §14.4 (Content-Range), §15.5 (client error 4xx).
 """
 

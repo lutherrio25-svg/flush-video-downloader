@@ -1,4 +1,4 @@
-"""Manajer tugas unduh (job queue) — clean-room (MIT © 2026 STAR Corps Bks).
+"""Manajer tugas unduh (job queue) (MIT © 2026 STAR Corps Bks).
 
 API luar penuh sinkron + thread-safe (dipakai GUI, RPC, bridge); eksekusi
 unduh berjalan di satu thread asyncio milik manager sendiri. Runner

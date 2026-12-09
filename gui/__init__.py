@@ -1,1 +1,1 @@
-"""Shell desktop PySide6 — clean-room (MIT © 2026 STAR Corps Bks)."""
+"""Shell desktop PySide6 (MIT © 2026 STAR Corps Bks)."""

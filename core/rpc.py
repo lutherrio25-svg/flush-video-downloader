@@ -1,4 +1,4 @@
-"""RPC aria2-compatible (JSON-RPC 2.0) + bridge ekstensi — clean-room (MIT).
+"""RPC aria2-compatible (JSON-RPC 2.0) + bridge ekstensi — MIT.
 
 Paritas GHD3 (`app/services/aria2_rpc.py`): HTTP POST di 127.0.0.1, single +
 batch request, `system.multicall`, auth `token:<secret>` sebagai param pertama.

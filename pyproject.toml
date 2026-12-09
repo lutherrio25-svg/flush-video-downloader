@@ -1,13 +1,13 @@
 [project]
 name = "downloader-core"
 version = "0.4.1"  # sinkron core/version.py — satu sumber
-description = "Downloader desktop multi-protokol (build ulang arsitektur GHD3, kode clean-room)"
+description = "Downloader desktop multi-protokol (HLS/DASH, multithread, resume) — MIT"
 requires-python = ">=3.13"
 dependencies = [
-    "wreq>=0.13.0",        # TLS fingerprint browser-asli (H2) — parity GHD3
+    "wreq>=0.13.0",        # TLS fingerprint browser-asli (H2)
     "loguru>=0.8.0",
-    "certifi>=2025.0",     # root CA bundle — parity GHD3 app/client.py
-    "PySide6>=6.10",       # shell desktop — parity GHD3
+    "certifi>=2025.0",     # root CA bundle
+    "PySide6>=6.10",       # shell desktop
     "pyside6-fluent-widgets>=1.11.3",  # skin Fluent (GPL-3.0 — lihat THIRD-PARTY-NOTICES)
 ]
 

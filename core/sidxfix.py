@@ -11,7 +11,7 @@ absolut (stco/co64) di mana membuang kotak akan merusak referensi — file begit
 dibiarkan utuh (return 0). Semua operasi lewat salin rentang ke file sementara
 lalu os.replace, hemat memori untuk file besar.
 
-Kode clean-room (MIT © 2026 STAR Corps Bks).
+(MIT © 2026 STAR Corps Bks).
 """
 
 from __future__ import annotations

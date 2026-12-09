@@ -1,7 +1,7 @@
 """Engine — orkestrator unduhan: mengikat guard, probe, writer, chunker,
 resume, client, autoaccel jadi downloader yang benar-benar bekerja.
 
-Clean-room implementation (MIT © 2026 STAR Corps Bks). Struktur loop mengikuti
+(MIT © 2026 STAR Corps Bks). Struktur loop mengikuti
 semantics GHD3 `features/http_pack/task.py` (subworker streaming per-range,
 "keep progress on error", konfirmasi ukuran sebelum prealokasi), dengan
 keputusan desain sendiri:
@@ -87,7 +87,7 @@ class EngineConfig:
     save_interval: float = 1.0
     retry_delay: float = 5.0  # parity GHD3
     max_bad_range: int = 3
-    max_no_progress_retries: int = 8  # batas retry tanpa 1 byte pun (clean-room: GHD3 tanpa batas)
+    max_no_progress_retries: int = 8  # batas retry tanpa 1 byte pun
     auto_accel: bool = True
 
 

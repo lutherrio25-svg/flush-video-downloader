@@ -1,6 +1,6 @@
 """Resume record — simpan/muat progres byte-range antar run.
 
-Clean-room implementation (MIT © 2026 STAR Corps Bks).
+(MIT © 2026 STAR Corps Bks).
 Analog `.ghd` record di GHD3 (`features/http_pack/task.py`), format milik kita:
 
     header:  struct <4sQQ   = b"DCRC", total_size, jumlah baris

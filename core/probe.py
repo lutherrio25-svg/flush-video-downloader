@@ -1,6 +1,6 @@
 """Probe remote file sebelum mengunduh.
 
-Clean-room implementation (MIT © 2026 STAR Corps Bks).
+(MIT © 2026 STAR Corps Bks).
 Strategi: `Range: bytes=1-1` (hemat byte) → kasih ukuran file + dukungan range
 dalam satu request. Fallback `bytes=0-0` untuk file 1 byte / server yang aneh
 dengan `bytes=1-1`. Server yang mengabaikan Range (balas 200) → verdict

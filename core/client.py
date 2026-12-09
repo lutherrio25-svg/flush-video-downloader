@@ -1,6 +1,6 @@
 """Client HTTP dengan TLS fingerprint browser-asli (wreq).
 
-Clean-room implementation (MIT © 2026 STAR Corps Bks). Arsitektur mengikuti
+(MIT © 2026 STAR Corps Bks). Arsitektur mengikuti
 GHD3 `app/client.py` (emulasi per-keluarga browser + versi ≤ UA), implementasi
 sendiri.
 

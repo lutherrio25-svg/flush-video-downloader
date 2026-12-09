@@ -1,4 +1,4 @@
-"""HLS M3U8 parser — clean-room (MIT © 2026 STAR Corps Bks).
+"""HLS M3U8 parser (MIT © 2026 STAR Corps Bks).
 
 Master playlist (variant streams) + media playlist (segments), termasuk
 EXT-X-BYTERANGE (offset lanjutan), EXT-X-KEY (AES-128/SAMPLE-AES + IV),
