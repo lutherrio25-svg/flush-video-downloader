@@ -1,6 +1,6 @@
 [project]
 name = "downloader-core"
-version = "0.4.0"  # sinkron core/version.py — satu sumber
+version = "0.4.1"  # sinkron core/version.py — satu sumber
 description = "Downloader desktop multi-protokol (build ulang arsitektur GHD3, kode clean-room)"
 requires-python = ">=3.13"
 dependencies = [
