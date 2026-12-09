@@ -120,6 +120,31 @@ class TestCliHelpers(unittest.TestCase):
         self.assertFalse(args.stream)
         self.assertEqual(headers["Referer"], "https://detik.watch/abc")
 
+    def test_resolve_cli_output_is_cp1252_safe(self):
+        """Output CLI wajib muat cp1252 (console CI Windows) — pola bug c3c450b."""
+        import io
+        import sys
+        import types
+
+        from core import resolve as R
+        from main import _resolve_cli_url
+
+        self.addCleanup(setattr, R, "resolve_sync", R.resolve_sync)
+        R.resolve_sync = lambda url, headers=None: [
+            {"url": "https://cdn/v.mp4", "label": "720p", "kind": "video",
+             "from": "flashvars"},
+        ]
+        args = types.SimpleNamespace(url="https://x/p", stream=False, name=None)
+        fake = io.TextIOWrapper(io.BytesIO(), encoding="cp1252")
+        old = sys.stdout
+        sys.stdout = fake
+        try:
+            args = _resolve_cli_url(args, {})
+            fake.flush()  # encode cp1252 terjadi saat flush — picu error di sini
+        finally:
+            sys.stdout = old
+        self.assertEqual(args.url, "https://cdn/v.mp4")
+
     def test_resolve_cli_url_fallback_when_empty(self):
         import types
 

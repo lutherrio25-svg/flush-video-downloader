@@ -5,7 +5,7 @@ Pemakaian:
     python main.py <url> [-o DIR] [-n NAME] [-w N] [-H "K: V"] [--force]
     python main.py <url> --probe          # lihat info file dulu
 
-Gagal di tengah → progres + record `.dcr` disimpan; jalankan perintah yang
+Gagal di tengah -> progres + record `.dcr` disimpan; jalankan perintah yang
 sama lagi untuk melanjutkan (resume otomatis).
 """
 
@@ -73,16 +73,16 @@ def parse_headers(items: list[str]) -> dict[str, str]:
 
 
 def _is_direct_url(url: str) -> bool:
-    """URL media langsung (ber-ekstensi media) → tak perlu scan halaman."""
+    """URL media langsung (ber-ekstensi media) -> tak perlu scan halaman."""
     from core.resolve import is_direct_media
 
     return is_direct_media(url)
 
 
 def _resolve_cli_url(args, headers: dict[str, str]):
-    """Scan halaman webhost → ganti args.url dengan sumber media terbaik.
+    """Scan halaman webhost -> ganti args.url dengan sumber media terbaik.
 
-    Gagal atau tidak ada sumber → URL dipakai apa adanya (fallback aman).
+    Gagal atau tidak ada sumber -> URL dipakai apa adanya (fallback aman).
     """
     from core.resolve import ResolveError, job_kind_for, pick_best, resolve_sync
 
@@ -98,7 +98,7 @@ def _resolve_cli_url(args, headers: dict[str, str]):
               file=sys.stderr)
         return args
     best = pick_best(sources) or sources[0]
-    print(f"halaman terdeteksi → {best.get('label') or '-'} "
+    print(f"halaman terdeteksi -> {best.get('label') or '-'} "
           f"({best.get('kind', '?')}, dari {best.get('from', '?')}) "
           f"— {len(sources)} sumber")
     headers.setdefault("Referer", page_url)
@@ -181,7 +181,7 @@ def _progress_printer():
         if total:
             pct = received / total * 100
             filled = int(pct / 5)
-            bar = "█" * filled + "░" * (20 - filled)
+            bar = "#" * filled + "-" * (20 - filled)
             line = f"\r[{bar}] {pct:5.1f}%  {format_bytes(received)}/{format_bytes(total)}  {format_speed(speed)}"
         else:
             line = f"\r{format_bytes(received)} terunduh  {format_speed(speed)}"
@@ -221,9 +221,9 @@ def main(argv: list[str] | None = None) -> int:
         print("error: url wajib diisi (atau pakai --serve / --gui)", file=sys.stderr)
         return EXIT_USAGE
 
-    # ---------- resolve halaman webhost → sumber media asli ----------
+    # ---------- resolve halaman webhost -> sumber media asli ----------
     # URL halaman (tanpa ekstensi media) di-scan dulu: parser mendeteksi
-    # flashvars/config player/JSON social/og:meta + endpoint embed →
+    # flashvars/config player/JSON social/og:meta + endpoint embed ->
     # URL media asli. URL media langsung dilewat tanpa resolve.
     if not args.no_resolve and not _is_direct_url(args.url):
         args = _resolve_cli_url(args, headers)
@@ -271,9 +271,9 @@ def main(argv: list[str] | None = None) -> int:
 
         resumed = record.exists()
         if resumed:
-            print(f"melanjutkan progres sebelumnya → {dest}")
+            print(f"melanjutkan progres sebelumnya -> {dest}")
         else:
-            print(f"mengunduh → {dest}")
+            print(f"mengunduh -> {dest}")
 
         started = time.monotonic()
         on_progress = _progress_printer()
@@ -293,7 +293,7 @@ def main(argv: list[str] | None = None) -> int:
         avg = result.bytes_downloaded / elapsed if elapsed > 0 else 0
         print()
         print(
-            f"✅ selesai: {result.path} — {format_bytes(result.file_size)} "
+            f"[OK] selesai: {result.path} — {format_bytes(result.file_size)} "
             f"dalam {format_duration(elapsed)} ({format_speed(avg)} rata-rata, "
             f"{result.workers_used} aliran)"
         )
@@ -392,7 +392,7 @@ def _run_stream(args, headers: dict[str, str], transport) -> int:
         extra=tuple(args.extra),
     )
     ext = args.mux_format if mux else "ts"
-    print(f"stream mode (N_m3u8DL-RE) → {name}.{ext}")
+    print(f"stream mode (N_m3u8DL-RE) -> {name}.{ext}")
 
     result = asyncio.run(m3u8dl.run(cmd, timeout=3600))
     if not result.ok:
@@ -412,7 +412,7 @@ def _run_stream(args, headers: dict[str, str], transport) -> int:
     if rep.muxed:
         print("repair: audio terpisah digabung ke file utama")
     out = rep.path
-    print(f"✅ selesai (terverifikasi): {out} — {format_bytes(out.stat().st_size)}")
+    print(f"[OK] selesai (terverifikasi): {out} — {format_bytes(out.stat().st_size)}")
     return EXIT_OK
 
 
