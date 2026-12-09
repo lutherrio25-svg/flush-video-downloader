@@ -1,0 +1,69 @@
+# Build installer Windows otomatis: push tag app-v* → test → PyInstaller → Inno Setup → Release.
+# Workflow ini milik branch `app` (branch `master` = ekstensi Chrome).
+name: build-installer
+
+on:
+  push:
+    tags: ["app-v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup uv (Python 3.13)
+        uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.13"
+
+      - name: Dependensi (uv sync, terkunci)
+        run: uv sync --dev
+
+      - name: Ambil ffmpeg LGPL shared (BtbN)
+        shell: pwsh
+        run: |
+          Invoke-WebRequest -Uri "https://github.com/BtbN/FFmpeg-Builds/releases/latest/download/ffmpeg-master-latest-win64-lgpl-shared.zip" -OutFile ff.zip
+          Expand-Archive ff.zip -DestinationPath ff
+          $bin = (Get-ChildItem ff -Recurse -Filter ffmpeg.exe | Select-Object -First 1).DirectoryName
+          "FLUSH_BUNDLE_FFMPEG_DIR=$bin" >> $env:GITHUB_ENV
+          $bin >> $env:GITHUB_PATH
+
+      - name: Test wajib hijau (244)
+        run: uv run python -m unittest discover -s tests -t .
+
+      - name: Assert versi tag == core/version.py
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: pwsh
+        run: |
+          $tag = "${{ github.ref_name }}".Substring(6)   # buang "app-v"
+          $py  = uv run python -c "import core.version as v; print(v.__version__)"
+          if ($py -ne $tag) { throw "versi tag ($tag) != core/version.py ($py)" }
+
+      - name: PyInstaller one-folder
+        shell: pwsh
+        run: uv run pyinstaller --noconfirm --clean --distpath dist-exe --workpath build packaging/flush.spec
+
+      - name: Inno Setup installer
+        shell: pwsh
+        run: |
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (!(Test-Path $iscc)) { choco install innosetup -y --no-progress }
+          $py = uv run python -c "import core.version as v; print(v.__version__)"
+          & $iscc /DAppVersion=$py "packaging\flush.iss"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: flush-setup
+          path: D:\Downloads\flush-*-setup.exe
+
+      - name: Release GitHub (tag app-v* saja)
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: D:\Downloads\flush-*-setup.exe
+          generate_release_notes: true

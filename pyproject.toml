@@ -1,25 +1,26 @@
 [project]
 name = "downloader-core"
-version = "0.1.0"
+version = "0.4.0"  # sinkron core/version.py — satu sumber
 description = "Downloader desktop multi-protokol (build ulang arsitektur GHD3, kode clean-room)"
 requires-python = ">=3.13"
 dependencies = [
     "wreq>=0.13.0",        # TLS fingerprint browser-asli (H2) — parity GHD3
     "loguru>=0.8.0",
     "certifi>=2025.0",     # root CA bundle — parity GHD3 app/client.py
-    "PySide6>=6.10",       # shell desktop Fase 3 — parity GHD3
+    "PySide6>=6.10",       # shell desktop — parity GHD3
+    "pyside6-fluent-widgets>=1.11.3",  # skin Fluent (GPL-3.0 — lihat THIRD-PARTY-NOTICES)
 ]
 
-# Fase 3 (shell desktop) — buka kunci ini saat GUI mulai dibangun:
-#   "pyside6~=6.10.3",
-#   "pyside6-fluent-widgets>=1.11.3.6",
-#   "libtorrent>=2.1.1",          # Fase 2: BitTorrent/Magnet
-#   "aioftp[socks]>=0.27.2",      # Fase 2: FTP
-#   "websockets>=14",             # Fase 3: bridge extension FLUSH
-#   "qrcode>=8.2", "desktop-notifier>=6.2.0",
-#   "winloop>=0.6.0; sys_platform == 'win32'",
-#   "uvloop>=0.22.1; sys_platform != 'win32'",
-#   "certifi>=2026.11.20",
+[dependency-groups]
+dev = [
+    "pyinstaller>=6.22",
+    "pillow>=13",          # make_ico.py
+]
+
+# Fase berikutnya (belum dibuka):
+#   "libtorrent>=2.1.1",          # BitTorrent/Magnet
+#   "aioftp[socks]>=0.27.2",      # FTP
+#   "websockets>=14",             # bridge extension FLUSH (WebSocket persisten)
 
 [tool.uv]
 package = false
