@@ -64,6 +64,25 @@ class TestGuiSmoke(unittest.TestCase):
         self.assertEqual(dialog.values()["kind"], "file")
         self.assertIsNone(dialog.values()["name"])
 
+    def test_close_button_exits_not_hide_to_tray(self):
+        """Tombol X wajib menutup app — bukan sembunyi ke tray (event di-accept)."""
+        from PySide6.QtGui import QCloseEvent
+        from PySide6.QtWidgets import QSystemTrayIcon
+
+        win = MainWindow(self.manager)
+        self.addCleanup(win.close)
+        win.show()  # offscreen: tampilkan dulu supaya hide() kelihatan
+        tray = QSystemTrayIcon(win.windowIcon(), win)
+        tray.show()
+        win.tray = tray  # perilaku lama: tray visible → hide + event.ignore()
+
+        event = QCloseEvent()
+        win.closeEvent(event)
+        self.assertTrue(event.isAccepted())     # lama: di-ignore
+        self.assertFalse(win.isHidden())        # lama: self.hide()
+        self.assertFalse(win.timer.isActive())
+        self.assertFalse(win._update_timer.isActive())
+
     def test_selection_roundtrip(self):
         win = MainWindow(self.manager)
         gid = self.manager.submit("https://x/c")

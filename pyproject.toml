@@ -1,6 +1,6 @@
 [project]
 name = "downloader-core"
-version = "0.4.1"  # sinkron core/version.py — satu sumber
+version = "0.4.2"  # sinkron core/version.py — satu sumber
 description = "Downloader desktop multi-protokol (HLS/DASH, multithread, resume) — MIT"
 requires-python = ">=3.13"
 dependencies = [

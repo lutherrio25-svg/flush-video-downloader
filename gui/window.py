@@ -143,10 +143,15 @@ class MainWindow(FluentWindow):
         self._update_timer.start(24 * 60 * 60 * 1000)
 
     def closeEvent(self, event) -> None:  # noqa: N802 — nama API Qt
-        # hentikan timer supaya tidak menembak widget mati setelah ditutup
+        # tombol X = tutup jendela SEKALIGUS matikan proses (bukan sembunyi
+        # ke tray); progres unduh aman — record resume .dcr + dc-jobs.json
+        # tersimpan, jadi bisa dilanjut saat app dibuka lagi
         self.timer.stop()
         self._update_timer.stop()
-        super().closeEvent(event)
+        event.accept()
+        app = QGuiApplication.instance()
+        if app is not None:
+            app.quit()
 
     def resizeEvent(self, e) -> None:  # noqa: N802 — nama API Qt
         # nav dibuang → title bar penuh (FluentWindow sendiri pakai offset 46 px
@@ -350,15 +355,3 @@ class MainWindow(FluentWindow):
             f"selesai {counts['complete']} · gagal {counts['error']}{port_txt} | "
             f"{fmt_speed(self.manager.total_speed())}"
         )
-
-    # ------------------------------------------------------------------ tray
-
-    def closeEvent(self, event) -> None:
-        tray = getattr(self, "tray", None)
-        if tray is not None and tray.isVisible():
-            self.hide()
-            tray.showMessage(BRAND_NAME, "Masih berjalan di system tray",
-                             brand_icon(), 2000)
-            event.ignore()
-        else:
-            event.accept()
