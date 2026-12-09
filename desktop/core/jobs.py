@@ -168,14 +168,14 @@ class JobManager:
         return True
 
     def remove(self, gid: str) -> bool:
+        """Hapus entri dari daftar — status apa pun (multi-select delete di UI).
+
+        Job aktif dibatalkan; entri hilang dari snapshot & state file.
+        """
         with self._lock:
-            job = self._jobs.get(gid)
-            if job is None:
+            if gid not in self._jobs:
                 raise JobError(f"GID tidak ditemukan: {gid}")
-            if job.status in FINAL_STATUSES:
-                return False
-            job.status = "removed"
-            job.speed_bps = 0.0
+            self._jobs.pop(gid)
             self.save_state()
         self._threadsafe(lambda: self._cancel_task(gid))
         return True
@@ -225,6 +225,8 @@ class JobManager:
             try:
                 job = Job(**{k: row[k] for k in row if k in Job.__dataclass_fields__})
             except (TypeError, KeyError):
+                continue
+            if job.status == "removed":  # tombstone versi lama — jangan tampilkan lagi
                 continue
             if job.status in ("waiting", "active"):  # aman: jangan lanjut otomatis
                 job.status = "paused"

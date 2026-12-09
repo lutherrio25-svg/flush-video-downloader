@@ -106,8 +106,17 @@ class TestJobManager(unittest.TestCase):
         gid = m.submit("https://x/d")
         time.sleep(0.1)
         self.assertTrue(m.remove(gid))
-        self._wait_status(m, gid, "removed")
-        self.assertFalse(m.remove(gid))  # sudah final
+        self.assertIsNone(m.get(gid))  # hilang dari daftar
+        with self.assertRaises(JobError):
+            m.remove(gid)  # sudah tidak ada
+
+    def test_remove_final_job(self):
+        """Job SELESAI harus bisa dihapus dari log (dulu: return False → nyangkut)."""
+        m = self._manager(FakeRunner(steps=1, step_sleep=0.01))
+        gid = m.submit("https://x/done.zip", name="done.zip")
+        self._wait_status(m, gid, "complete")
+        self.assertTrue(m.remove(gid))
+        self.assertEqual(m.snapshot(), [])
 
     def test_unknown_gid(self):
         m = self._manager(FakeRunner())

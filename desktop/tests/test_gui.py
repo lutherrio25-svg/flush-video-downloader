@@ -130,6 +130,28 @@ class TestGuiSmoke(unittest.TestCase):
         self.assertEqual(win._selected_gids(), [gid])
         win.close()
 
+    def test_multi_select_delete(self):
+        """Multiple-select delete: pilih 2 baris → Hapus bersihkan semua sekaligus."""
+        from PySide6.QtCore import QItemSelectionModel
+
+        win = MainWindow(self.manager)
+        self.addCleanup(win.close)
+        g1 = self.manager.submit("https://x/one.zip", name="one.zip")
+        g2 = self.manager.submit("https://x/two.zip", name="two.zip")
+        win.refresh()
+        self.assertEqual(win.table.rowCount(), 2)
+        win.table.selectRow(0)
+        win.table.selectionModel().select(
+            win.table.model().index(1, 0),
+            QItemSelectionModel.Select | QItemSelectionModel.Rows,
+        )
+        self.assertEqual(win._selected_gids(), [g1, g2])
+        win.refresh()  # multi-select wajib bertahan setelah tabel di-rebuild
+        self.assertEqual(win._selected_gids(), [g1, g2])
+        win.on_remove()
+        self.assertEqual(win.table.rowCount(), 0)
+        self.assertEqual(self.manager.snapshot(), [])
+
     def test_format_helpers(self):
         self.assertEqual(fmt_bytes(0), "-")
         self.assertEqual(fmt_bytes(1536), "1.5 KB")

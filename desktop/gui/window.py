@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 import threading
 
-from PySide6.QtCore import Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import QItemSelectionModel, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QAction, QDesktopServices, QGuiApplication
 from PySide6.QtWidgets import (
     QHBoxLayout, QMainWindow, QMenu, QMessageBox, QStyle, QTableWidget,
@@ -69,6 +69,7 @@ class TaskPage(QWidget):
         self.table = QTableWidget(0, len(COLS), self)
         self.table.setHorizontalHeaderLabels(COLS)
         self.table.setSelectionBehavior(QTableWidget.SelectRows)
+        self.table.setSelectionMode(QTableWidget.ExtendedSelection)  # multi-select (Ctrl/Shift) → hapus massal
         self.table.setEditTriggers(QTableWidget.NoEditTriggers)
         self.table.verticalHeader().setVisible(False)
         self.table.horizontalHeader().setStretchLastSection(True)
@@ -136,7 +137,7 @@ class MainWindow(FluentWindow):
         self.page.btn_add.clicked.connect(self.on_add)
         self.page.btn_pause.clicked.connect(lambda: self._per_selected("pause"))
         self.page.btn_resume.clicked.connect(lambda: self._per_selected("unpause"))
-        self.page.btn_remove.clicked.connect(lambda: self._per_selected("remove"))
+        self.page.btn_remove.clicked.connect(self.on_remove)
 
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.refresh)
@@ -346,6 +347,14 @@ class MainWindow(FluentWindow):
                 pass
         self.refresh()
 
+    def on_remove(self) -> None:
+        """Hapus SEMUA baris terpilih dari daftar (multiple-select delete)."""
+        gids = self._selected_gids()
+        if not gids:
+            return
+        self._per_selected("remove")
+        self._notify("Dihapus", f"{len(gids)} entri dihapus dari daftar")
+
     # ------------------------------------------------------------------ tambah cepat
 
     def add_url(self, url: str) -> str | None:
@@ -431,7 +440,7 @@ class MainWindow(FluentWindow):
         elif chosen is act_copy and job:
             QGuiApplication.clipboard().setText(job["url"])
         elif chosen is act_remove:
-            self._per_selected("remove")
+            self.on_remove()
 
     # ------------------------------------------------------------------ refresh
 
@@ -458,8 +467,11 @@ class MainWindow(FluentWindow):
                 if c == 0:
                     item.setData(Qt.UserRole, job["gid"])
                 self.table.setItem(r, c, item)
-            if job["gid"] in selected:
-                self.table.selectRow(r)
+            if job["gid"] in selected:  # pulihkan multi-select setelah rebuild tabel
+                self.table.selectionModel().select(
+                    self.table.model().index(r, 0),
+                    QItemSelectionModel.Select | QItemSelectionModel.Rows,
+                )
 
         counts = self.manager.counts()
         port_txt = f" | RPC :{self.rpc_port}" if self.rpc_port else ""

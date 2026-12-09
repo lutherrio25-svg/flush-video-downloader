@@ -110,8 +110,9 @@ class TestRpcService(unittest.TestCase):
         self.assertEqual(self._call("aria2.unpause", [gid])["result"], gid)
         self.assertEqual(self._call("aria2.remove", [gid])["result"], gid)
         deadline = time.time() + 5
-        while self.manager.get(gid).status != "removed" and time.time() < deadline:
+        while self.manager.get(gid) is not None and time.time() < deadline:
             time.sleep(0.02)
+        self.assertIsNone(self.manager.get(gid))  # entri hilang dari daftar
 
     def test_global_stat(self):
         self._call("aria2.addUri", [["https://x/a"]])
