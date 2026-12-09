@@ -143,6 +143,8 @@ def build_parser() -> argparse.ArgumentParser:
                    help="jalankan server RPC aria2-compatible + bridge ekstensi")
     p.add_argument("--rpc-port", type=int, default=6800,
                    help="port RPC/bridge untuk --serve (default: 6800)")
+    p.add_argument("--ws-port", type=int, default=6801,
+                   help="port bridge WebSocket ekstensi untuk --serve (default: 6801)")
     p.add_argument("--secret", default="",
                    help="token RPC (klien pakai 'token:<secret>') untuk --serve")
     p.add_argument("--max-active", type=int, default=3,
@@ -484,14 +486,19 @@ def _make_manager(args, headers: dict[str, str]):
 
 def _run_serve(args, headers: dict[str, str]) -> int:
     """Headless: RPC aria2-compatible + bridge ekstensi di 127.0.0.1."""
+    from core.bridge_ws import BridgeWsServer, load_or_create_token
     from core.rpc import RpcServer, RpcService
 
     manager = _make_manager(args, headers)
     manager.start()
     server = RpcServer(RpcService(manager, secret=args.secret), port=args.rpc_port)
     port = server.start()
+    ws = BridgeWsServer(manager, port=args.ws_port, token=load_or_create_token())
+    ws_port = ws.start()
     print(f"dc serve — RPC  : http://127.0.0.1:{port}/jsonrpc  (aria2-compatible)")
     print(f"          bridge: http://127.0.0.1:{port}/bridge/add  (ekstensi FLUSH)")
+    print(f"          ws    : ws://127.0.0.1:{ws_port}  (ekstensi FLUSH, persisten)")
+    print(f"          token : {ws.token}  (pairing ekstensi)")
     print(f"          ping  : http://127.0.0.1:{port}/ping")
     print("Ctrl+C untuk berhenti.")
     try:
@@ -500,6 +507,7 @@ def _run_serve(args, headers: dict[str, str]) -> int:
     except KeyboardInterrupt:
         print("\nberhenti…")
     finally:
+        ws.stop()
         server.stop()
         manager.stop()
     return EXIT_OK

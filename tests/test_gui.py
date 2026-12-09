@@ -17,6 +17,45 @@ from gui.window import MainWindow, fmt_bytes, fmt_speed  # noqa: E402
 from tests.test_jobs import FakeRunner  # noqa: E402
 
 
+class TestBridgeWiring(unittest.TestCase):
+    """Window wajib menjalankan bridge WS ekstensi + memperlihatkan token."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.out = Path(self.dir.name)
+        self.manager = JobManager(default_dir=self.out,
+                                  runner=FakeRunner(steps=1, step_sleep=0.01))
+        self.manager.start()
+        self.addCleanup(self.dir.cleanup)
+        self.addCleanup(self.manager.stop)
+
+    def test_window_bridge_end_to_end(self):
+        win = MainWindow(self.manager, ws_port=0)  # port ephemeral untuk test
+        self.addCleanup(win.close)
+        self.assertIsNotNone(win.bridge)
+        labels = [a.text() for a in win._build_info_menu().actions()]
+        self.assertTrue(any("Bridge ekstensi" in t for t in labels))
+        self.assertTrue(any("Salin Token Bridge" in t for t in labels))
+
+        # end-to-end: klien WS pairing → add_task → job masuk manager
+        from tests.test_bridge_ws import WsTestClient
+        c = WsTestClient(win.bridge.port)
+        self.addCleanup(c.close)
+        c.handshake()
+        c.send_json({"type": "hello", "token": win.bridge.token,
+                     "client": "flush-extension", "version": "test"})
+        self.assertEqual(c.recv_json()["type"], "hello_ok")
+        c.send_json({"type": "add_task", "url": "https://cdn/z.mp4",
+                     "dir": str(self.out)})
+        resp = c.recv_json()
+        self.assertEqual(resp["type"], "task_added")
+        self.assertEqual(self.manager.get(resp["gid"]).kind, "file")
+
+
 class TestGuiSmoke(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

@@ -26,7 +26,7 @@ multithread, resume, auto-update. Lisensi **MIT © 2026 STAR Corps Bks**.
 
 Installer Windows siap pakai ada di **[Releases GitHub](https://github.com/lutherrio25-svg/flush-video-downloader/releases)** (tag `app-v*`).
 
-- Terbaru: **`app-v0.5.0`** — `flush-0.5.0-setup.exe` (~98 MB, ffmpeg + N_m3u8DL-RE sudah ikut di dalam installer).
+- Terbaru: **`app-v0.6.0`** — `flush-0.6.0-setup.exe` (~99 MB, ffmpeg + N_m3u8DL-RE sudah ikut di dalam installer).
 - Install sekali; update berikutnya **otomatis dari dalam app** (notifikasi hanya muncul saat ada versi baru, klik **Update Sekarang** → silent upgrade in-place + relaunch, tanpa install ulang manual).
 
 ## Tampilan
@@ -79,7 +79,7 @@ python main.py --gui
 | Endpoint | Fungsi |
 |----------|--------|
 | `POST /jsonrpc` (juga `/rpc`) | JSON-RPC 2.0 aria2-compatible, single + batch + `system.multicall`, auth `token:<secret>` |
-| `POST /bridge/add` | bridge ekstensi FLUSH: `{"url", "name?", "dir?", "kind?"}` → `{"gid"}` (CORS terbuka) |
+| `POST /bridge/add` | bridge ekstensi FLUSH sekali-kirim: `{"url", "name?", "dir?", "kind?"}` → `{"gid"}` (CORS terbuka) |
 | `GET /ping` | deteksi app hidup |
 
 Method aria2 yang didukung: `getVersion` `getGlobalOption` `getSessionInfo` `addUri`
@@ -91,7 +91,23 @@ curl -X POST http://127.0.0.1:6800/jsonrpc \
   -d '{"id":1,"jsonrpc":"2.0","method":"aria2.addUri","params":[["https://contoh/file.zip"],{"out":"file.zip"}]}'
 ```
 
-Sisa poles: skin `PySide6-Fluent-Widgets`, single-instance + forward (QLocalSocket), WebSocket RPC.
+### Bridge ekstensi (WebSocket persisten + pairing)
+
+Ekstensi Chrome **Flush Video Downloader** bekerja sebagai lapisan **penangkapan**
+(deteksi sumber media di halaman + deep-resolve halaman webhost), lalu mengirim
+hasilnya ke app sebagai tugas unduh — eksekusi unduhan (file/HLS/DASH, ffmpeg,
+N_m3u8DL-RE) dijalankan app.
+
+- Koneksi **WebSocket persisten** di `ws://127.0.0.1:6801` (`--ws-port` untuk serve;
+  GUI otomatis menjalankannya) — auto-heal (alarm 30 dtk) karena service worker
+  MV3 bisa tidur.
+- **Pairing token** per-PC: salin dari menu **Info** app → *Salin Token Bridge*,
+  tempel sekali di popup ekstensi (*Hubungkan*). Tanpa token valid, koneksi ditolak.
+- Protokol JSON: `hello`/`hello_ok`/`hello_err` → `add_task`/`task_added`/`task_err`.
+  `add_task` mendukung flag `resolve: true` untuk URL halaman webhost (app yang
+  menyelesaikannya lewat extractor halaman, lalu memilih sumber terbaik).
+
+Sisa poles: skin `PySide6-Fluent-Widgets`, single-instance + forward (QLocalSocket), WebSocket RPC (aria2 JSON-RPC over WS).
 
 ## Dependensi stream (Fase 2)
 - `tools/N_m3u8DL-RE/N_m3u8DL-RE.exe` v0.6.0-beta (MIT, sudah terpasang; override: env `DC_M3U8DL`)

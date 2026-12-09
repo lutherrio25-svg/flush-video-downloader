@@ -17,12 +17,12 @@ VSVersionInfo(
           [
             StringStruct('CompanyName', 'STAR Corps Bks'),
             StringStruct('FileDescription', 'Flush Video Downloader - unduh file & stream (HLS/DASH)'),
-            StringStruct('FileVersion', '0.5.0'),
+            StringStruct('FileVersion', '0.6.0'),
             StringStruct('InternalName', 'flush'),
             StringStruct('LegalCopyright', 'Flush™ is a trademark of STAR Corps Bks · MIT License (c) 2026 STAR Corps Bks'),
             StringStruct('OriginalFilename', 'flush.exe'),
             StringStruct('ProductName', 'Flush™ Video Downloader'),
-            StringStruct('ProductVersion', '0.5.0')
+            StringStruct('ProductVersion', '0.6.0')
           ]
         )
       ]

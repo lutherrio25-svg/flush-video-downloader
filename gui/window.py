@@ -17,6 +17,7 @@ from qfluentwidgets import (
     setThemeColor,
 )
 
+from core.bridge_ws import BridgeWsServer, load_or_create_token
 from core.jobs import JobError, JobManager
 from core.update import CheckResult, check_for_update
 from core.version import __version__
@@ -93,12 +94,21 @@ class TaskPage(QWidget):
 class MainWindow(FluentWindow):
     update_checked = Signal(object)  # (CheckResult, manual) — antre ke thread GUI
 
-    def __init__(self, manager: JobManager, *, rpc_port: int | None = None) -> None:
+    def __init__(self, manager: JobManager, *, rpc_port: int | None = None,
+                 ws_port: int = 6801) -> None:
         setTheme(Theme.AUTO)  # ikut tema sistem (gelap/terang)
         setThemeColor(BRAND_ACCENT)  # aksen oranye FLUSH
         super().__init__()
         self.manager = manager
         self.rpc_port = rpc_port
+        # bridge WebSocket persisten untuk ekstensi (pairing token per-PC);
+        # port terpakai → app tetap jalan tanpa bridge (bukan error fatal)
+        try:
+            self.bridge = BridgeWsServer(manager, token=load_or_create_token(),
+                                         port=ws_port)
+            self.bridge.start()
+        except OSError:
+            self.bridge = None
         self.setWindowTitle(BRAND_NAME)
         self.setWindowIcon(brand_icon())
         self.resize(980, 560)
@@ -148,6 +158,8 @@ class MainWindow(FluentWindow):
         # tersimpan, jadi bisa dilanjut saat app dibuka lagi
         self.timer.stop()
         self._update_timer.stop()
+        if self.bridge is not None:
+            self.bridge.stop()
         event.accept()
         app = QGuiApplication.instance()
         if app is not None:
@@ -161,16 +173,30 @@ class MainWindow(FluentWindow):
 
     # ------------------------------------------------- info (footer)
     def _build_info_menu(self) -> QMenu:
-        """Menu Info: versi + © STAR Corps Bks + Cek Update."""
+        """Menu Info: versi + © STAR Corps Bks + bridge ekstensi + Cek Update."""
         menu = QMenu(self.page.btn_info)
         for line in (f"{BRAND_NAME} v{__version__}",
                      "© 2026 STAR Corps Bks"):
             item = menu.addAction(line)
             item.setEnabled(False)
         menu.addSeparator()
+        if self.bridge is not None:
+            status = menu.addAction(
+                f"Bridge ekstensi: ws://127.0.0.1:{self.bridge.port}"
+                f" ({self.bridge.clients} terhubung)")
+            status.setEnabled(False)
+            copy = menu.addAction("Salin Token Bridge")
+            copy.triggered.connect(self._copy_bridge_token)
+            menu.addSeparator()
         check = menu.addAction("Cek Update")
         check.triggered.connect(lambda: self.on_check_update(manual=True))
         return menu
+
+    def _copy_bridge_token(self) -> None:
+        QGuiApplication.clipboard().setText(self.bridge.token)
+        self._notify("Bridge Ekstensi",
+                     "Token pairing disalin — tempel di popup ekstensi.",
+                     duration=3000)
 
     def _show_info(self) -> None:
         menu = self._build_info_menu()
