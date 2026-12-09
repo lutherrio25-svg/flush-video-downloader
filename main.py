@@ -154,6 +154,13 @@ def _progress_printer():
 
 
 def main(argv: list[str] | None = None) -> int:
+    # console Windows non-UTF-8 (cp1252/dll) — print karakter khusus tidak boleh crash
+    for _stream in (sys.stdout, sys.stderr):
+        if hasattr(_stream, "reconfigure"):
+            try:
+                _stream.reconfigure(encoding="utf-8", errors="replace")
+            except Exception:  # noqa: BLE001 — fallback diam-diam
+                pass
     args = build_parser().parse_args(argv)
 
     try:
