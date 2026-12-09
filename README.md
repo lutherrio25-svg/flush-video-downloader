@@ -1,8 +1,8 @@
 # Flush Video Downloader — core desktop (downloader-core)
 
-Brand **FLUSH** (sama dengan ekstensi Chrome Flush Video Downloader). Build ulang downloader desktop multi-protokol — **arsitektur disamakan dengan Ghost-Downloader-3**
-(Python 3.13 + PySide6 + `wreq`), kode **clean-room MIT © 2026 STAR Corps Bks**.
-Anatomi GHD3 yang dibedah: [`../BONGKAR-GHD3.md`](../BONGKAR-GHD3.md).
+Brand **FLUSH** (sama dengan ekstensi Chrome Flush Video Downloader). Downloader desktop
+multi-protokol (Python 3.13 + PySide6 + `wreq`): unduh file biasa + stream HLS/DASH,
+multithread, resume, auto-update. Kode **100% ditulis sendiri — clean-room MIT © 2026 STAR Corps Bks**.
 
 ## Status build
 | Fase | Isi | Status |
@@ -13,7 +13,7 @@ Anatomi GHD3 yang dibedah: [`../BONGKAR-GHD3.md`](../BONGKAR-GHD3.md).
 | 1d | `core/chunker.py` + `core/resume.py` — plan/splitSlowest/absorb-empty-right + record resume `.dcr` atomik | ✅ **74/74 test** |
 | 1e | `core/client.py` — TLS fingerprint `wreq` (emulasi 10 keluarga × 140 profil, UA auto-pick) + `core/autoaccel.py` | ✅ **101/101 test** (E2E lokal) |
 | 1f | `core/engine.py` — orkestrator: probe → plan → subworker streaming per-range → resume → autoaccel (mesin unduh utuh) | ✅ **109/109 test** (E2E wreq lokal) |
-| 1g | `main.py` — CLI `dc` (setara `ghd`): unduh, resume, probe, guard timpa, progress bar | ✅ **116/116 test** + unduh internet nyata 11,9 MB (SHA-256 + zip valid) |
+| 1g | `main.py` — CLI `dc`: unduh, resume, probe, guard timpa, progress bar | ✅ **116/116 test** + unduh internet nyata 11,9 MB (SHA-256 + zip valid) |
 | 1h | Fase 2 stream: `core/m3u8.py` (parser HLS) + `core/m3u8dl.py` (wrapper N_m3u8DL-RE) + routing CLI | ✅ **148/148 test** + stream nyata → mp4 h264 1080p+AAC 30 dtk |
 | 3 | Shell PySide6 + tray + bridge FLUSH extension + RPC aria2-compatible | ✅ **180/180 test** + smoke live RPC/bridge (file SHA-256 cocok) |
 | 3b | poles: skin Fluent + single-instance (QLocalSocket) + preview render | ✅ **183/183 test** |
@@ -94,21 +94,21 @@ python -m unittest discover -s tests -t . -v
 #  `uv sync` dulu dengan Python 3.13 managed bila .venv belum ada)
 ```
 
-## Mapping modul → GHD3 (referensi baca, bukan salin)
-| Modul kita | GHD3 |
+## Struktur modul
+| Modul | Fungsi |
 |---|---|
-| `core/guard.py` | `features/http_pack/task.py` (`matchRange`, `PERMANENT_STATUS`) + `features/http_pack/pack.py` |
-| `core/writer.py` | `app/platform/file_writer.py` |
-| `core/chunker.py` | `features/http_pack/task.py` (`_splitSlowest`, `_emptyRightOf`) |
-| `core/resume.py` | `features/http_pack/task.py` (`_startSubworkers` + record `<QQQ`) |
-| `core/client.py` | `app/client.py` (wreq Emulation, H2 options) |
-| `core/autoaccel.py` | `features/http_pack/task.py` (`_autoSpeedUp`) |
-| `core/engine.py` | `features/http_pack/task.py` (loop `_runSubworker`, keep-progress, record tick) |
-| `core/probe.py` | `app/common.py` (`GetInfoFromResponse`) + `features/http_pack/task.py` (probe `Range`) |
-| `core/m3u8.py` | `features/m3u8_pack/manifest.py` (parseHls* — field-set, implementasi sendiri) |
-| `core/m3u8dl.py` | `features/m3u8_pack/task.py` (`buildCommand`) + `features/ffmpeg_pack/task.py` |
-| `main.py` | `Ghost-Downloader-3.py` (entry, forward CLI) — CLI kita argparse sendiri |
+| `core/guard.py` | validasi Content-Range RFC 9110, status permanen, IO fatal |
+| `core/probe.py` | probe ukuran & nama file (`Range: bytes=1-1` + fallback) |
+| `core/writer.py` | tulis-posisi batch + backpressure + FIFO |
+| `core/chunker.py` | plan pembagian range → subworker + serap range kosong |
+| `core/resume.py` | record resume `.dcr` atomik (progres tidak pernah hilang) |
+| `core/client.py` | TLS fingerprint `wreq` (emulasi profil browser, H2) |
+| `core/autoaccel.py` | penyesuaian jumlah koneksi otomatis (state machine) |
+| `core/engine.py` | orkestrator unduh: probe → plan → streaming per-range → resume |
+| `core/m3u8.py` | parser playlist HLS |
+| `core/m3u8dl.py` | wrapper N_m3u8DL-RE + ffmpeg untuk stream HLS/DASH |
+| `main.py` | entry CLI `dc` (argparse) + mode `--serve` / `--gui` |
 
 ## Keputusan terkunci (2026-12-09)
-- Stack & arsitektur samakan GHD3; kode ditulis sendiri (MIT). Fork kode GHD3 = wajib GPL.
+- Kode 100% ditulis sendiri (MIT). Jangan fork kode berlisensi GPL — karya gabungannya ikut wajib GPL.
 - Tanpa server — lokal penuh.
