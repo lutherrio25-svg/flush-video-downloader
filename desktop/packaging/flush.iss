@@ -25,6 +25,14 @@ AppName={#AppName}
 AppVersion={#AppVersion}
 AppVerName={#AppName} {#AppVersion}
 AppPublisher={#AppPublisher}
+; Version resource (Properties -> Details) untuk setup exe-nya sendiri
+VersionInfoVersion={#AppVersion}.0
+VersionInfoProductVersion={#AppVersion}
+VersionInfoTextVersion={#AppVersion}
+VersionInfoCompany={#AppPublisher}
+VersionInfoDescription=Flush Video Downloader Installer
+VersionInfoProductName={#AppName}
+VersionInfoCopyright=Flush™ is a trademark of STAR Corps Bks · MIT License (c) 2026 STAR Corps Bks
 AppSupportURL=https://github.com/lutherrio25-svg/flush-video-downloader/issues
 ; Machine-wide on principle: a program belongs in Program Files, and one UAC prompt at install
 ; time beats an app that lives invisibly inside a user profile. Data tidak ikut ke sini:

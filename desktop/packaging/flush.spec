@@ -68,6 +68,7 @@ def _m3u8dl_binary() -> list[tuple[str, str]]:
 
 icon = root / "packaging" / "flush.ico"
 version_file = root / "packaging" / "version_info.txt"
+version_file_gui = root / "packaging" / "version_info_window.txt"
 
 # Teks lisensi ikut dalam build: folder yang diserahkan ke orang lain adalah
 # distribusi, dan distribusi berhutang lisensi atas setiap biner di dalamnya.
@@ -125,7 +126,7 @@ exe_gui = EXE(
     console=False,
     upx=False,
     icon=str(icon) if icon.is_file() else None,
-    version=str(version_file) if version_file.is_file() else None,
+    version=str(version_file_gui) if version_file_gui.is_file() else None,
 )
 
 coll = COLLECT(
