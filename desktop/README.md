@@ -21,12 +21,14 @@ multithread, resume, auto-update. Lisensi **MIT © 2026 STAR Corps Bks**.
 | 4 | Packaging Windows "jadi software": PyInstaller one-folder (`flush.exe` + `flush-window.exe`, ffmpeg shared + N_m3u8DL-RE bundled) + Inno Setup installer — software di Program Files, unduhan default ke Downloads user, state ke `%LOCALAPPDATA%\flush` | ✅ **203/203 test** + smoke exe beku (PATH kosong, SHA-256 identik) + installer `flush-0.3.0-setup.exe` |
 | 5 | Splash startup gaya AVC (progress = persiapan nyata: muat riwayat, cek alat, RPC, UI) + dialog update modal + **update otomatis** (unduh installer → sha256 → setup silent in-place → relaunch) + Info footer (versi, © STAR Corps Bks, Cek Update) | ✅ **240/240 test** + smoke GUI live (splash, dialog update, tanpa sidebar nav) + installer `flush-0.4.0-setup.exe` |
 | 6 | Ekstraktor halaman webhost: URL halaman → deteksi sumber media (parser flashvars KVS, config player, JSON social, og:meta, YouTube) + telusuri embed & endpoint API → unduh otomatis (CLI `dc <url>`, GUI "Tambah URL" dengan dialog pilihan sumber) | ✅ **300/300 test** (port pustaka ekstraksi ekstensi, token X divalidasi lawan node.js) |
+| 7 | **Multiple-select delete**: pilih banyak baris (Ctrl/Shift + klik, ExtendedSelection) → tombol **Hapus** massal + toast jumlah; entri selesai/gagal kini bisa dihapus (`remove()` pop-based + tombstone dibersihkan) | ✅ **322/322 test** + verifikasi hapus nyata via UI |
+| 8 | **Identitas versi per-exe (VERSIONINFO)**: FileDescription/OriginalFilename/InternalName jujur per binary (`flush.exe` vs `flush-window.exe`) + direktif `VersionInfo*` installer ("Flush Video Downloader Installer") | ✅ read-back 3 exe + installer 0.6.2 terpasang di Program Files |
 
 ## Rilis
 
 Installer Windows siap pakai ada di **[Releases GitHub](https://github.com/lutherrio25-svg/flush-video-downloader/releases)** (tag `app-v*`).
 
-- Terbaru: **`app-v0.6.0`** — `flush-0.6.0-setup.exe` (~99 MB, ffmpeg + N_m3u8DL-RE sudah ikut di dalam installer).
+- Terbaru: **`app-v0.6.2`** — `flush-0.6.2-setup.exe` (~99 MB, ffmpeg + N_m3u8DL-RE sudah ikut di dalam installer).
 - Install sekali; update berikutnya **otomatis dari dalam app** (notifikasi hanya muncul saat ada versi baru, klik **Update Sekarang** → silent upgrade in-place + relaunch, tanpa install ulang manual).
 
 ## Tampilan
