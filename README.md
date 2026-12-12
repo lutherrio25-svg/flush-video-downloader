@@ -10,13 +10,15 @@ Satu repo, dua produk yang saling melengkapi:
 |---|---|---|
 | [`extension/`](extension/) | Ekstensi Chrome/Edge — deteksi media di halaman | Manifest V3, serverless |
 | [`desktop/`](desktop/) | App desktop — eksekusi unduh (file/HLS/DASH + ffmpeg) | Python 3.13, PySide6, wreq |
+| [`docs/`](docs/) | Dokumen kerja: panduan Chrome Web Store + aset brand | termasuk `docs/brand/` |
+| `devtools/` | Alat lokal pengembangan (probe/test `.mjs`, skrip paket) | lokal, tidak ikut git |
 
 Ekstensi menangkap sumber media dari halaman yang kamu buka; app desktop yang
 menjalankan unduhannya (multi-koneksi, resume, HLS/DASH via N_m3u8DL-RE + ffmpeg).
 Keduanya terhubung lewat **bridge WebSocket** lokal (`ws://127.0.0.1:6801`, pairing token).
 
 - 📦 **Instalasi**: [GitHub Releases](https://github.com/lutherrio25-svg/flush-video-downloader/releases) → unduh `flush-<versi>-setup.exe` → install sekali, update berikutnya otomatis dari dalam app.
-- 🧩 **Ekstensi**: load unpacked dari folder `extension/` (lihat [`extension/README.md`](extension/README.md)).
+- 🧩 **Ekstensi**: load unpacked dari folder `extension/` — folder yang berisi `manifest.json` (lihat [`extension/README.md`](extension/README.md)).
 - 🖥 **App desktop**: lihat [`desktop/README.md`](desktop/README.md) — CLI, serve/RPC/GUI, arsitektur modul.
 
 ---
@@ -35,10 +37,10 @@ Keduanya terhubung lewat **bridge WebSocket** lokal (`ws://127.0.0.1:6801`, pair
 
 ## Tags, Releases & Packages
 
-**Update Des 2026** — rilis terbaru **`app-v0.6.0`**: aset `flush-0.6.0-setup.exe`
-(installer Windows, lengkap dengan checksum SHA-256) sudah live di
+**Update Des 2026** — rilis terbaru **`app-v0.6.2`**: aset `flush-0.6.2-setup.exe`
+(installer Windows) live di
 [GitHub Releases](https://github.com/lutherrio25-svg/flush-video-downloader/releases).
-Tag aktif: `app-v0.4.0` … `app-v0.6.0` — tiap rilis punya installer sendiri.
+Tag aktif: `app-v0.4.0` … `app-v0.6.2` — tiap rilis punya installer sendiri (build CI, test hijau).
 
 Rilis diberi tag **`app-v<semver>`** (contoh: `app-v0.6.0`) — push tag → GitHub Actions
 ([`build-installer.yml`](.github/workflows/build-installer.yml)) menjalankan test wajib

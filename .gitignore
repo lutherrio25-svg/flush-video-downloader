@@ -3,4 +3,5 @@
 node_modules/
 *.mjs
 testdata/
+devtools/
 PRIVACY.md

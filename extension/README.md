@@ -36,7 +36,7 @@ Ekstensi Chrome/Edge (Manifest V3) yang **100% berjalan di browser** — tanpa s
 **Chrome / Edge (unpacked):**
 1. Download repo ini (Code → Download ZIP) atau clone.
 2. Buka `chrome://extensions` (atau `edge://extensions`).
-3. Aktifkan **Developer mode** → **Load unpacked** → pilih folder `extension/` (root repo ini).
+3. Aktifkan **Developer mode** → **Load unpacked** → pilih folder `extension/` (folder yang berisi `manifest.json` ini).
 4. Pin ikon FLUSH ke toolbar.
 
 > Catatan: Chrome 137+ (branded) menonaktifkan flag `--load-extension` untuk development via command line — pakai **Load unpacked** lewat halaman ekstensi seperti langkah di atas.
@@ -66,7 +66,7 @@ Kartu dengan banyak sumber menampilkan menu resolusi (▾). Item `hd` / `sd` dip
 
 ## Struktur Source
 
-Repo ini = **isi folder ekstensi** (yang di-zip untuk store juga persis file ini):
+Folder ini = **isi folder ekstensi** (yang di-zip untuk store juga persis file ini):
 
 | File | Peran |
 |------|-------|
@@ -76,10 +76,9 @@ Repo ini = **isi folder ekstensi** (yang di-zip untuk store juga persis file ini
 | `extract.js` | Otak parser: normalisasi URL, klasifikasi (`video`/`audio`/`m3u8`/`seg`), parser sosial (Facebook/IG/TikTok/X), identitas per-video (`videoId`/`poster`/`title`) dari objek JSON pembungkus |
 | `pagehook.js` | Hook MAIN world (`document_start`): menangkap URL media yang muncul lewat runtime player |
 | `popup.html` / `popup.css` / `popup.js` | UI popup: kartu per video, preview player, resolusi picker, aksi unduh |
-| `offscreen.html` / `offscreen.js` | Dokumen offscreen: pekerjaan berat (rakit HLS, tulis file) di luar service worker |
 | `icon16/48/128.png` | Ikon brand FLUSH |
 
-Alur data: `pagehook.js` + `content.js` menemukan kandidat → `extract.js` bersihkan, kelompokkan per video (`videoId`) → `popup.js` tampilkan kartu → `background.js` + `offscreen.js` eksekusi unduhan.
+Alur data: `pagehook.js` + `content.js` menemukan kandidat → `extract.js` bersihkan, kelompokkan per video (`videoId`) → `popup.js` tampilkan kartu → `background.js` eksekusi unduhan.
 
 ---
 
@@ -89,12 +88,12 @@ Kebutuhan untuk mengembangkan/menguji sendiri:
 
 | Tools | Kegunaan |
 |-------|----------|
-| **Node.js** (v20+) | Menjalankan test suite lokal (`node test-*.mjs`) |
+| **Node.js** (v20+) | Menjalankan test suite lokal (`node ../devtools/test-*.mjs`) |
 | **Chrome / Edge** | Load unpacked + uji render popup |
-| **zip** (opsional) | `package-extension.sh` membangun ZIP store (13 file runtime) |
-| **git** | Versioning; repo ini hanya berisi file ekstensi |
+| **zip** (opsional) | `../devtools/package-extension.sh` membangun ZIP store (11 file runtime) |
+| **git** | Versioning; mono-repo (ekstensi + app desktop) |
 
-Catatan: hasil uji/debug (`test-*.mjs`, probe, dsb.) **sengaja tidak ikut repo** — hanya file ekstensi yang di-push. Jalankan test lokal dari salinan pengembangan.
+Catatan: hasil uji/debug (`test-*.mjs`, probe, dsb.) ada di [`../devtools/`](../devtools/) dan **sengaja tidak ikut git** (di-gitignore).
 
 ---
 
