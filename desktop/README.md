@@ -23,12 +23,13 @@ multithread, resume, auto-update. Lisensi **MIT © 2026 STAR Corps Bks**.
 | 6 | Ekstraktor halaman webhost: URL halaman → deteksi sumber media (parser flashvars KVS, config player, JSON social, og:meta, YouTube) + telusuri embed & endpoint API → unduh otomatis (CLI `dc <url>`, GUI "Tambah URL" dengan dialog pilihan sumber) | ✅ **300/300 test** (port pustaka ekstraksi ekstensi, token X divalidasi lawan node.js) |
 | 7 | **Multiple-select delete**: pilih banyak baris (Ctrl/Shift + klik, ExtendedSelection) → tombol **Hapus** massal + toast jumlah; entri selesai/gagal kini bisa dihapus (`remove()` pop-based + tombstone dibersihkan) | ✅ **322/322 test** + verifikasi hapus nyata via UI |
 | 8 | **Identitas versi per-exe (VERSIONINFO)**: FileDescription/OriginalFilename/InternalName jujur per binary (`flush.exe` vs `flush-window.exe`) + direktif `VersionInfo*` installer ("Flush Video Downloader Installer") | ✅ read-back 3 exe + installer 0.6.2 terpasang di Program Files |
+| 9 | **Perbaharuan proyek (0.6.3)**: dependensi `wreq` 0.13.1 (semua dependensi mutakhir) + aksi CI ke mayor terkini (checkout v7, setup-uv v10.4.2, upload-artifact v7, gh-release v3) | ✅ **322/322 test** + pipeline diverifikasi hijau via workflow_dispatch (3m25s, semua step sukses) |
 
 ## Rilis
 
 Installer Windows siap pakai ada di **[Releases GitHub](https://github.com/lutherrio25-svg/flush-video-downloader/releases)** (tag `app-v*`).
 
-- Terbaru: **`app-v0.6.2`** — `flush-0.6.2-setup.exe` (~99 MB, ffmpeg + N_m3u8DL-RE sudah ikut di dalam installer).
+- Terbaru: **`app-v0.6.3`** — `flush-0.6.3-setup.exe` (~99 MB, ffmpeg + N_m3u8DL-RE sudah ikut di dalam installer).
 - Install sekali; update berikutnya **otomatis dari dalam app** (notifikasi hanya muncul saat ada versi baru, klik **Update Sekarang** → silent upgrade in-place + relaunch, tanpa install ulang manual).
 
 ## Tampilan

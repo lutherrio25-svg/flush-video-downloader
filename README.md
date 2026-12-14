@@ -37,13 +37,13 @@ Keduanya terhubung lewat **bridge WebSocket** lokal (`ws://127.0.0.1:6801`, pair
 
 ## Tags, Releases & Packages
 
-**Update Des 2026** — rilis terbaru **`app-v0.6.2`**: aset `flush-0.6.2-setup.exe`
+**Update Des 2026** — rilis terbaru **`app-v0.6.3`**: aset `flush-0.6.3-setup.exe`
 (installer Windows) live di
 [GitHub Releases](https://github.com/lutherrio25-svg/flush-video-downloader/releases).
-Isi 0.6.1–0.6.2: hapus massal log (Ctrl/Shift+klik) + identitas versi per-exe (VERSIONINFO).
-Tag aktif: `app-v0.4.0` … `app-v0.6.2` — tiap rilis punya installer sendiri (build CI, test hijau).
+Isi 0.6.1–0.6.3: hapus massal log (Ctrl/Shift+klik) + identitas versi per-exe (VERSIONINFO) + perbaharuan dependensi & aksi CI.
+Tag aktif: `app-v0.4.0` … `app-v0.6.3` — tiap rilis punya installer sendiri (build CI, test hijau).
 
-Rilis diberi tag **`app-v<semver>`** (contoh: `app-v0.6.2`) — push tag → GitHub Actions
+Rilis diberi tag **`app-v<semver>`** (contoh: `app-v0.6.3`) — push tag → GitHub Actions
 ([`build-installer.yml`](.github/workflows/build-installer.yml)) menjalankan test wajib
 hijau → PyInstaller → Inno Setup → **Release otomatis** dengan aset installer.
 
