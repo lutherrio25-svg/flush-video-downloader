@@ -37,13 +37,13 @@ Keduanya terhubung lewat **bridge WebSocket** lokal (`ws://127.0.0.1:6801`, pair
 
 ## Tags, Releases & Packages
 
-**Update Des 2026** — rilis terbaru **`app-v0.6.5`**: aset `flush-0.6.5-setup.exe`
+**Update Des 2026** — rilis terbaru **`app-v0.6.6`**: aset `flush-0.6.6-setup.exe`
 (installer Windows) live di
 [GitHub Releases](https://github.com/lutherrio25-svg/flush-video-downloader/releases).
-Isi 0.6.1–0.6.5: hapus massal log (Ctrl/Shift+klik) + identitas versi per-exe (VERSIONINFO) + perbaharuan dependensi & aksi CI + cek update tahan kuota API + ekstensi Chrome ikut terbundel. Ekstensi dipasang dari menu app **Info → Pasang Ekstensi Chrome** (3 langkah, tanpa Chrome Web Store).
-Tag aktif: `app-v0.4.0` … `app-v0.6.5` — tiap rilis punya installer sendiri (build CI, test hijau).
+Isi 0.6.1–0.6.6: hapus massal log (Ctrl/Shift+klik) + identitas versi per-exe (VERSIONINFO) + perbaharuan dependensi & aksi CI + cek update tahan kuota API + ekstensi Chrome ikut terbundel + startup lebih mantap (splash penyiapan 2 dtk, buka app lagi menampilkan jendela). Ekstensi dipasang dari menu app **Info → Pasang Ekstensi Chrome** (3 langkah, tanpa Chrome Web Store).
+Tag aktif: `app-v0.4.0` … `app-v0.6.6` — tiap rilis punya installer sendiri (build CI, test hijau).
 
-Rilis diberi tag **`app-v<semver>`** (contoh: `app-v0.6.5`) — push tag → GitHub Actions
+Rilis diberi tag **`app-v<semver>`** (contoh: `app-v0.6.6`) — push tag → GitHub Actions
 ([`build-installer.yml`](.github/workflows/build-installer.yml)) menjalankan test wajib
 hijau → PyInstaller → Inno Setup → **Release otomatis** dengan aset installer.
 
