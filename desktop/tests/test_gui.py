@@ -303,5 +303,53 @@ class TestSingleInstance(unittest.TestCase):
         self.assertIn("error", reply)
 
 
+class TestDispatchInvocation(unittest.TestCase):
+    """Buka app lagi saat sudah berjalan harus menampilkan jendela utama."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
+
+    def _fake_window(self):
+        calls: list = []
+
+        class FakeWindow:
+            def showNormal(self): calls.append("showNormal")
+            def raise_(self): calls.append("raise_")
+            def activateWindow(self): calls.append("activateWindow")
+            def refresh(self): calls.append("refresh")
+
+        return FakeWindow(), calls
+
+    def test_tanpa_url_jendela_tetap_ditampilkan(self):
+        from gui.app import _dispatch_invocation
+
+        window, calls = self._fake_window()
+        replies: list = []
+        _dispatch_invocation({"url": None, "cwd": "C:/x"}, replies.append,
+                             window, manager=None)
+        self.assertEqual(calls, ["showNormal", "raise_", "activateWindow"])
+        self.assertEqual(replies, [{"ok": True}])
+
+    def test_dengan_url_submit_lalu_jendela_ditampilkan(self):
+        from typing import cast
+
+        from core.jobs import JobManager
+        from gui.app import _dispatch_invocation
+
+        class FakeManager:
+            default_dir = "C:/unduhan"
+            def submit(self, url, dest_dir=None, kind=None):
+                return "gid-1"
+
+        window, calls = self._fake_window()
+        replies: list = []
+        _dispatch_invocation({"url": "https://x/film.mp4"}, replies.append,
+                             window, cast(JobManager, FakeManager()))
+        self.assertIn("refresh", calls)
+        self.assertEqual(calls[0:3], ["showNormal", "raise_", "activateWindow"])
+        self.assertEqual(replies, [{"ok": True, "gid": "gid-1"}])
+
+
 if __name__ == "__main__":
     unittest.main()

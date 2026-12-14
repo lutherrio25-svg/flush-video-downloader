@@ -3,7 +3,7 @@
 Kartu putih tanpa title bar di tengah layar: ikon brand di atas, nama app,
 progress bar oranye + teks status, versi di kiri-bawah, tombol "Batal" di
 kanan-bawah. Progress bar = milestone persiapan nyata (gui/app.py); durasi
-minimum via env ``FLUSH_SPLASH_MS`` (default 900 ms) hanya penahan anti-kedip.
+minimum via env ``FLUSH_SPLASH_MS`` (default 2000 ms) hanya penahan anti-kedip.
 """
 
 from __future__ import annotations
@@ -19,7 +19,7 @@ from PySide6.QtWidgets import (QApplication, QFrame, QHBoxLayout, QLabel,
 from core.version import __version__
 from gui.brand import brand_icon
 
-MIN_MS = int(os.environ.get("FLUSH_SPLASH_MS", "900") or "900")
+MIN_MS = int(os.environ.get("FLUSH_SPLASH_MS", "2000") or "2000")
 
 _QSS = """
 QFrame#card { background: #ffffff; border: 1px solid #e6e6e6; border-radius: 14px; }

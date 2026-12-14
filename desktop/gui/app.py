@@ -68,6 +68,23 @@ def _check_tools() -> dict[str, str | None]:
     tools["ffprobe"] = find_ffprobe()
     return tools
 
+def _dispatch_invocation(payload: dict, reply, window, manager: JobManager | None) -> None:
+    """Proses invokasi dari instance kedua: tampilkan jendela + submit URL bila ada."""
+    new_url = payload.get("url")
+    if window is not None:
+        # buka app lagi saat sudah berjalan = tampilkan jendela utama
+        # (dulu diam-diam tidak muncul apa-apa bila tanpa URL baru)
+        window.showNormal()
+        window.raise_()
+        window.activateWindow()
+    if new_url and isinstance(new_url, str) and window is not None and manager is not None:
+        gid = manager.submit(new_url, dest_dir=manager.default_dir,
+                             kind=_kind_of(new_url))
+        window.refresh()
+        reply({"ok": True, "gid": gid})
+    else:
+        reply({"ok": True})
+
 def run_gui(prepare: Callable[[], JobManager], *, rpc_port: int = 6800,
             secret: str = "", url: str | None = None) -> int:
     """``prepare() -> JobManager`` (buat + start) dieksekusi di bawah splash.
@@ -86,18 +103,7 @@ def run_gui(prepare: Callable[[], JobManager], *, rpc_port: int = 6800,
     manager: JobManager | None = None
 
     def handle_invocation(payload: dict, reply) -> None:
-        new_url = payload.get("url")
-        window = holder["window"]
-        if new_url and isinstance(new_url, str) and window is not None and manager is not None:
-            gid = manager.submit(new_url, dest_dir=manager.default_dir,
-                                 kind=_kind_of(new_url))
-            window.refresh()
-            window.showNormal()
-            window.raise_()
-            window.activateWindow()
-            reply({"ok": True, "gid": gid})
-        else:
-            reply({"ok": True})
+        _dispatch_invocation(payload, reply, holder["window"], manager)
 
     inst = SingleInstance(on_invocation=handle_invocation)
     if not inst.acquire():
