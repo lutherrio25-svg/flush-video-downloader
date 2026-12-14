@@ -17,6 +17,7 @@ from qfluentwidgets import (
     setThemeColor,
 )
 
+from core import extinstall
 from core.bridge_ws import BridgeWsServer, load_or_create_token
 from core.jobs import JobError, JobManager
 from core.update import CheckResult, check_for_update
@@ -149,6 +150,7 @@ class MainWindow(FluentWindow):
         self.update_checked.connect(self._on_update_result)
         self.page.btn_info.clicked.connect(self._show_info)
         QTimer.singleShot(3000, lambda: self.on_check_update(manual=False))
+        QTimer.singleShot(6000, self._maybe_notice_extension)
         self._update_timer = QTimer(self)
         self._update_timer.timeout.connect(lambda: self.on_check_update(manual=False))
         self._update_timer.start(24 * 60 * 60 * 1000)
@@ -174,7 +176,7 @@ class MainWindow(FluentWindow):
 
     # ------------------------------------------------- info (footer)
     def _build_info_menu(self) -> QMenu:
-        """Menu Info: versi + © STAR Corps Bks + bridge ekstensi + Cek Update."""
+        """Menu Info: versi + © STAR Corps Bks + bridge ekstensi + Pasang Ekstensi + Cek Update."""
         menu = QMenu(self.page.btn_info)
         for line in (f"{BRAND_NAME} v{__version__}",
                      "© 2026 STAR Corps Bks"):
@@ -188,7 +190,9 @@ class MainWindow(FluentWindow):
             status.setEnabled(False)
             copy = menu.addAction("Salin Token Bridge")
             copy.triggered.connect(self._copy_bridge_token)
-            menu.addSeparator()
+        install_ext = menu.addAction("Pasang Ekstensi Chrome")
+        install_ext.triggered.connect(self._install_extension_guide)
+        menu.addSeparator()
         check = menu.addAction("Cek Update")
         check.triggered.connect(lambda: self.on_check_update(manual=True))
         return menu
@@ -198,6 +202,30 @@ class MainWindow(FluentWindow):
         self._notify("Bridge Ekstensi",
                      "Token pairing disalin — tempel di popup ekstensi.",
                      duration=3000)
+
+    def _install_extension_guide(self) -> None:
+        """Buka chrome://extensions + folder ekstensi terbundel, lalu tunjukkan langkahnya."""
+        ext = extinstall.extension_dir()
+        ok_page = extinstall.open_extension_page()
+        ok_dir = ext is not None and extinstall.open_folder(ext)
+        steps = " ".join(f"{i}. {s}"
+                         for i, s in enumerate(extinstall.guide_steps(), 1))
+        detail = (f"Chrome & folder ekstensi sudah dibuka. {steps}"
+                  if ok_page and ok_dir
+                  else f"Folder ekstensi: {ext or 'tidak ditemukan'}. {steps}")
+        self._notify("Pasang Ekstensi", detail, duration=9000)
+
+    def _maybe_notice_extension(self) -> None:
+        """Sekali saja: ingatkan pasang ekstensi saat belum ada yang terhubung."""
+        if extinstall.guide_shown():
+            return
+        extinstall.mark_guide_shown()
+        if self.bridge is not None and self.bridge.clients > 0:
+            return
+        self._notify("Ekstensi Chrome",
+                     "Belum ada ekstensi yang terhubung — deteksi video dari browser "
+                     "butuh ekstensi. Menu Info → Pasang Ekstensi Chrome.",
+                     duration=8000)
 
     def _show_info(self) -> None:
         menu = self._build_info_menu()

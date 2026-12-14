@@ -58,6 +58,10 @@ ChangesEnvironment=no
 ; Installer mengirim build jendela saja: exe konsol adalah milik skrip/CI, dan
 ; program yang dibuka dari Start Menu tidak punya urusan menumpahkan terminal.
 Source: "..\dist-exe\flush\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion; Excludes: "flush.exe"
+; Ekstensi Chrome ikut terbundel supaya user cukup menu Info → Pasang Ekstensi
+; (Load unpacked dari folder ini) tanpa perlu clone repo — jalur independen,
+; tanpa Chrome Web Store.
+Source: "..\..\extension\*"; DestDir: "{app}\extension"; Flags: recursesubdirs createallsubdirs ignoreversion; Excludes: "docs\*"
 ; Lisensi juga disalin ke tempat yang bisa ditemukan manusia tanpa membongkar
 ; _internal: MIT proyek ini + lisensi biner pihak ketiga yang dibundel.
 Source: "..\LICENSE"; DestDir: "{app}\licenses"; Flags: ignoreversion

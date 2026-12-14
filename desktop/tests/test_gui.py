@@ -40,6 +40,7 @@ class TestBridgeWiring(unittest.TestCase):
         labels = [a.text() for a in win._build_info_menu().actions()]
         self.assertTrue(any("Bridge ekstensi" in t for t in labels))
         self.assertTrue(any("Salin Token Bridge" in t for t in labels))
+        self.assertTrue(any("Pasang Ekstensi Chrome" in t for t in labels))
 
         # end-to-end: klien WS pairing → add_task → job masuk manager
         from tests.test_bridge_ws import WsTestClient
