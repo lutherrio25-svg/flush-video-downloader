@@ -48,7 +48,9 @@ class ParseVersionTests(unittest.TestCase):
 class CheckForUpdateTests(unittest.TestCase):
     RELEASE = "https://api.github.com/repos/r/p/releases/latest"
     TAGS = "https://api.github.com/repos/r/p/tags?per_page=1"
-    RAW = "https://raw.githubusercontent.com/r/p/master/downloader-core/core/version.py"
+    RAW = "https://raw.githubusercontent.com/r/p/master/desktop/core/version.py"
+    ATOM = "https://github.com/r/p/releases.atom"
+    LIST = "https://api.github.com/repos/r/p/releases"
 
     def test_release_lebih_baru_ditemukan(self):
         payload = {self.RELEASE: json.dumps(
@@ -98,6 +100,59 @@ class CheckForUpdateTests(unittest.TestCase):
                                                  fail={self.RELEASE, self.TAGS}))
         self.assertEqual(res.update.source, "raw")
         self.assertEqual(res.update.version, "0.9.0")
+
+    def test_atom_saat_api_403_menemukan_update(self):
+        """api.github.com 403 (kuota habis) — feed Atom tetap menemukan update."""
+        atom = (
+            '<?xml version="1.0"?>'
+            '<feed xmlns="http://www.w3.org/2005/Atom">'
+            '<entry><title>app-v0.5.0</title>'
+            '<link rel="alternate" type="text/html" '
+            'href="https://github.com/r/p/releases/tag/app-v0.5.0"/></entry>'
+            '</feed>'
+        )
+        payload = {self.ATOM: atom}
+        res = check_for_update("0.4.0", repo="r/p",
+                               fetch=_fake_fetch(payload, fail={self.RELEASE, self.TAGS}))
+        self.assertEqual(res.update.source, "atom")
+        self.assertEqual(res.update.version, "0.5.0")
+        self.assertIn("/releases/tag/app-v0.5.0", res.update.url)
+        self.assertIsNone(res.error)
+
+    def test_atom_mengabaikan_entri_ekstensi(self):
+        atom = (
+            '<feed xmlns="http://www.w3.org/2005/Atom">'
+            '<entry><title>v2.5.12</title>'
+            '<link rel="alternate" href="https://github.com/r/p/releases/tag/v2.5.12"/></entry>'
+            '<entry><title>app-v0.5.0</title>'
+            '<link rel="alternate" href="https://github.com/r/p/releases/tag/app-v0.5.0"/></entry>'
+            '</feed>'
+        )
+        payload = {self.ATOM: atom}
+        res = check_for_update("0.4.0", repo="r/p", fetch=_fake_fetch(payload))
+        self.assertEqual(res.update.version, "0.5.0")
+        self.assertEqual(res.update.source, "atom")
+
+    def test_atom_enrich_installer_dari_daftar_rilis(self):
+        atom = (
+            '<feed xmlns="http://www.w3.org/2005/Atom">'
+            '<entry><title>app-v0.5.0</title>'
+            '<link rel="alternate" href="https://github.com/r/p/releases/tag/app-v0.5.0"/></entry>'
+            '</feed>'
+        )
+        payload = {
+            self.ATOM: atom,
+            self.LIST: json.dumps([{
+                "tag_name": "app-v0.5.0",
+                "assets": [{"name": "flush-0.5.0-setup.exe",
+                            "browser_download_url": "https://example/flush-0.5.0-setup.exe",
+                            "digest": "sha256:abc123"}],
+            }]),
+        }
+        res = check_for_update("0.4.0", repo="r/p",
+                               fetch=_fake_fetch(payload, fail={self.RELEASE, self.TAGS}))
+        self.assertEqual(res.update.installer_url, "https://example/flush-0.5.0-setup.exe")
+        self.assertEqual(res.update.sha256, "abc123")
 
     def test_semua_sumber_gagal_memberi_error_bukan_bohong_aman(self):
         res = check_for_update("0.4.0", repo="r/p",

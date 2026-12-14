@@ -1,9 +1,10 @@
 """Cek update dari repo GitHub — pemberitahuan saat repo punya versi lebih baru.
 
 Sumber dicek berurutan (gagal = lanjut sumber berikutnya):
-1. Release terbaru GitHub  (`/releases/latest`)  — kanal rilis utama, tag `app-vX.Y.Z`.
-2. Tag terbaru            (`/tags`)             — fallback, juga tag `app-vX.Y.Z`.
-3. `core/version.py` branch master (raw)        — terpicu begitu repo di-push.
+1. Release terbaru GitHub  (`/releases/latest`, API)  — kanal utama, kaya (notes + aset).
+2. Feed rilis Atom         (`/releases.atom`)        — tahan kuota API (tanpa api.github.com).
+3. Tag terbaru             (`/tags`, API)            — fallback, juga tag `app-vX.Y.Z`.
+4. `core/version.py` branch master (raw)             — terpicu begitu repo di-push.
 
 Tag tanpa prefix `app-` (mis. tag ekstensi `v2.5.12`) DIABAIKAN — channel app
 terpisah dari channel ekstensi dalam satu repo.
@@ -33,8 +34,9 @@ DEFAULT_REPO = "lutherrio25-svg/flush-video-downloader"
 USER_AGENT = "flush-video-downloader-update-check"
 
 _RELEASES_URL = "https://api.github.com/repos/{repo}/releases/latest"
+_ATOM_URL = "https://github.com/{repo}/releases.atom"
 _TAGS_URL = "https://api.github.com/repos/{repo}/tags?per_page=1"
-_RAW_VERSION_URL = "https://raw.githubusercontent.com/{repo}/master/downloader-core/core/version.py"
+_RAW_VERSION_URL = "https://raw.githubusercontent.com/{repo}/master/desktop/core/version.py"  # path mono-repo (dulu downloader-core/)
 _RELEASES_LIST_URL = "https://api.github.com/repos/{repo}/releases"
 
 _ASSET_RE = re.compile(r"^flush-.*-setup\.exe$", re.IGNORECASE)
@@ -119,6 +121,26 @@ def _parse_tags(text: str, repo: str) -> tuple[str | None, str, str, str, str]:
     return None, "", "", "", ""
 
 
+_ATOM_ENTRY_RE = re.compile(r"<entry>(.*?)</entry>", re.S)
+_ATOM_TITLE_RE = re.compile(r"<title>(.*?)</title>", re.S)
+_ATOM_LINK_RE = re.compile(r'href="(https://github\.com/[^"]+/releases/tag/[^"]+)"')
+
+
+def _parse_atom(text: str, repo: str) -> tuple[str | None, str, str, str, str]:
+    """Feed rilis Atom GitHub (entri terbaru di atas) — ambil tag `app-v*` pertama.
+
+    Sengaja memakai feed ini: disajikan github.com, TIDAK kena kuota
+    api.github.com (60/jam tanpa token) — jadi tetap hidup saat API 403.
+    """
+    for entry in _ATOM_ENTRY_RE.findall(text):
+        m = _ATOM_TITLE_RE.search(entry)
+        version = _app_tag(m.group(1)) if m else None
+        if version:
+            link = _ATOM_LINK_RE.search(entry)
+            return version, (link.group(1) if link else ""), "", "", ""
+    return None, "", "", "", ""
+
+
 def _parse_raw(text: str) -> tuple[str | None, str, str, str, str]:
     m = re.search(r"__version__\s*=\s*[\"']([^\"']+)[\"']", text)
     return (m.group(1) if m else None), "", "", "", ""
@@ -167,6 +189,7 @@ def check_for_update(
     else:
         sources = [
             ("release", _RELEASES_URL.format(repo=repo), _parse_release),
+            ("atom", _ATOM_URL.format(repo=repo), lambda t: _parse_atom(t, repo)),
             ("tag", _TAGS_URL.format(repo=repo), lambda t: _parse_tags(t, repo)),
             ("raw", _RAW_VERSION_URL.format(repo=repo), _parse_raw),
         ]
@@ -191,7 +214,7 @@ def check_for_update(
         if is_newer(version, current):
             if not link:
                 link = f"https://github.com/{repo}/releases"
-            if source in ("tag", "raw") and not installer:
+            if source != "release" and not installer:
                 installer, sha = _asset_for(version, repo, fetch, timeout)
             return CheckResult(update=UpdateInfo(
                 version=version, url=link, source=source, notes=notes,
