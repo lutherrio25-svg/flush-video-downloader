@@ -27,12 +27,13 @@ multithread, resume, auto-update. Lisensi **MIT © 2026 STAR Corps Bks**.
 | 10 | **Cek update tahan kuota API (0.6.4)**: sumber baru feed Atom GitHub (`/releases.atom` — tanpa kuota api.github.com) + perbaikan path raw ke layout mono-repo (sumber 404) | ✅ **325/325 test** (3 baru) + bukti live: API 403 → update tetap ditemukan via `atom` |
 | 11 | **Ekstensi terbundel (0.6.5)**: folder ekstensi ikut terpasang di `{app}\extension` + menu Info → "Pasang Ekstensi Chrome" (buka `chrome://extensions` + folder, 3 langkah) + notifikasi sekali untuk user baru — jalur distribusi independen tanpa Chrome Web Store | ✅ **332/332 test** (7 baru) + installer 0.6.5 terpasang, folder ekstensi terverifikasi di Program Files |
 | 12 | **Startup lebih mantap (0.6.6)**: splash penyiapan tampil minimal 2 dtk (dulu 0,9 dtk — praktis kedip) + buka app saat sudah berjalan kini menampilkan jendela utama (dulu diam tanpa apa-apa) | ✅ **334/334 test** (2 baru) + verifikasi live: minimize → buka app lagi → jendela ke-restore |
+| 13 | **Gerbang media (0.6.7)**: respons non-media (HTML/JSON/JS/XML) ditolak di probe — cegah "video" palsu <100 KB dari halaman error/stub; `text/plain`, `octet-stream`, manifest HLS/DASH tetap lolos | ✅ **339/339 test** (5 baru) |
 
 ## Rilis
 
 Installer Windows siap pakai ada di **[Releases GitHub](https://github.com/lutherrio25-svg/flush-video-downloader/releases)** (tag `app-v*`).
 
-- Terbaru: **`app-v0.6.6`** — `flush-0.6.6-setup.exe` (~99 MB, ffmpeg + N_m3u8DL-RE sudah ikut di dalam installer, **ekstensi Chrome ikut terbundel**, startup lebih mantap).
+- Terbaru: **`app-v0.6.7`** — `flush-0.6.7-setup.exe` (~99 MB, ffmpeg + N_m3u8DL-RE sudah ikut di dalam installer, **ekstensi Chrome ikut terbundel**, gerbang media anti "video" palsu).
 - Install sekali; update berikutnya **otomatis dari dalam app** (notifikasi hanya muncul saat ada versi baru, klik **Update Sekarang** → silent upgrade in-place + relaunch, tanpa install ulang manual).
 
 ## Tampilan
