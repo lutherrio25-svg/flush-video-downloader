@@ -61,11 +61,11 @@ class TestProbe(unittest.TestCase):
         self.assertEqual(send.calls[1]["headers"]["Range"], "bytes=0-0")
 
     def test_200_means_no_range(self):
-        send = FakeSend((200, {"Content-Length": "999", "Content-Type": "text/html"}))
-        rf = probe(send, "https://host/page")
+        send = FakeSend((200, {"Content-Length": "999", "Content-Type": "application/octet-stream"}))
+        rf = probe(send, "https://host/f.bin")
         self.assertEqual(rf, RemoteFile(
-            name="page", file_size=999, can_use_range_requests=False,
-            content_type="text/html",
+            name="f.bin", file_size=999, can_use_range_requests=False,
+            content_type="application/octet-stream",
         ))
         self.assertEqual(len(send.calls), 1)  # tidak perlu probe kedua
 
@@ -141,6 +141,41 @@ class TestFilenames(unittest.TestCase):
         self.assertEqual(sanitize_filename('a/b\\c:d*.mp4'), "a_b_c_d_.mp4")
         self.assertEqual(sanitize_filename("name... "), "name")
         self.assertEqual(sanitize_filename("   "), "download")
+
+
+class TestMediaGate(unittest.TestCase):
+    """Respons non-media (HTML/JSON/JS/XML) ditolak — jangan jadi 'video' kecil."""
+
+    def test_200_html_ditolak(self):
+        send = FakeSend((200, {"Content-Length": "50000",
+                               "Content-Type": "text/html; charset=utf-8"}))
+        with self.assertRaises(ProbeError) as ctx:
+            probe(send, "https://host/video.mp4")
+        self.assertIn("bukan video", ctx.exception.reason)
+        self.assertEqual(ctx.exception.status, 200)
+
+    def test_206_json_ditolak(self):
+        send = FakeSend((206, {"Content-Range": "bytes 1-1/500",
+                               "Content-Type": "application/json"}))
+        with self.assertRaises(ProbeError) as ctx:
+            probe(send, "https://host/api/video")
+        self.assertIn("bukan video", ctx.exception.reason)
+
+    def test_text_plain_tetap_lolos(self):
+        send = FakeSend((200, {"Content-Length": "10", "Content-Type": "text/plain"}))
+        rf = probe(send, "https://host/note.bin")
+        self.assertEqual(rf.file_size, 10)
+
+    def test_manifest_tetap_lolos(self):
+        send = FakeSend((200, {"Content-Length": "800",
+                               "Content-Type": "application/dash+xml"}))
+        rf = probe(send, "https://host/manifest.mpd")
+        self.assertEqual(rf.content_type, "application/dash+xml")
+
+    def test_content_type_kosong_tetap_lolos(self):
+        send = FakeSend((206, {"Content-Range": "bytes 1-1/500"}))
+        rf = probe(send, "https://host/f.bin")
+        self.assertEqual(rf.file_size, 500)
 
 
 if __name__ == "__main__":

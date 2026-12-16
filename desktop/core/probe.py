@@ -107,6 +107,38 @@ def pick_filename(url: str, headers: Mapping[str, str]) -> str:
         or filename_from_url(url)
     )
 
+# --------------------------------------------------------------------------- 
+# Gerbang media: respons yang PASTI bukan video jangan disimpan jadi "video"
+# ---------------------------------------------------------------------------
+
+_NON_MEDIA_TYPES = frozenset({
+    "application/json",
+    "application/ld+json",
+    "application/javascript",
+    "application/ecmascript",
+    "application/xhtml+xml",
+    "application/xml",
+    "application/x-www-form-urlencoded",
+})
+
+def is_non_media_content_type(value: str) -> bool:
+    """True bila content-type jelas halaman/teks-data, bukan media.
+
+    Sengaja konservatif: ``text/plain`` & ``application/octet-stream``
+    tetap lolos (host file malas menandai biner begitu), manifest
+    ``application/dash+xml`` / ``application/vnd.apple.mpegurl`` juga
+    tetap lolos. Yang ditolak: HTML/XML/JSON/JS — biang file "video"
+    berisi halaman berukuran puluhan KB.
+    """
+    ct = (value or "").split(";", 1)[0].strip().lower()
+    if not ct:
+        return False
+    if ct.endswith("+json"):
+        return True
+    if ct.startswith("text/"):
+        return ct != "text/plain"
+    return ct in _NON_MEDIA_TYPES
+
 
 # ---------------------------------------------------------------------------
 # Probe
@@ -137,6 +169,10 @@ def probe(
                     _, _, total = parse_content_range(cr)
                 except ContentRangeError:
                     total = None
+            ct = _header(resp, "content-type")
+            if is_non_media_content_type(ct):
+                raise ProbeError(
+                    f"sumber membalas {ct.split(';')[0].strip()} (bukan video)", status)
             if total is not None:
                 return RemoteFile(
                     name=filename_hint or pick_filename(url, resp),
@@ -150,6 +186,10 @@ def probe(
             continue
 
         if status == 200:
+            ct = _header(resp, "content-type")
+            if is_non_media_content_type(ct):
+                raise ProbeError(
+                    f"sumber membalas {ct.split(';')[0].strip()} (bukan video)", status)
             return RemoteFile(
                 name=filename_hint or pick_filename(url, resp),
                 file_size=_int_header(resp, "content-length"),
@@ -166,6 +206,10 @@ def probe(
 
     if last_206 is not None:
         # range berfungsi tapi ukuran tidak pernah dilaporkan
+        ct = _header(last_206, "content-type")
+        if is_non_media_content_type(ct):
+            raise ProbeError(
+                f"sumber membalas {ct.split(';')[0].strip()} (bukan video)")
         return RemoteFile(
             name=filename_hint or pick_filename(url, last_206),
             file_size=None,
