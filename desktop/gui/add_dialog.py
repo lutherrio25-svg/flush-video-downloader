@@ -1,13 +1,14 @@
-"""Dialog tambah unduhan (skin Fluent) — URL, nama, folder, jenis terdeteksi."""
+"""Dialog tambah unduhan (skin Fluent) — URL, nama, jenis terdeteksi.
+
+Folder tujuan tidak bisa dipilih: selalu <folder unduhan Chrome>/Flush.
+"""
 
 from __future__ import annotations
 
-from pathlib import Path
-
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QDialog, QDialogButtonBox, QFileDialog, QFormLayout,
-    QHBoxLayout, QListWidget, QListWidgetItem, QPushButton, QVBoxLayout,
+    QDialog, QDialogButtonBox, QFormLayout,
+    QListWidget, QListWidgetItem, QVBoxLayout,
 )
 from qfluentwidgets import LineEdit
 
@@ -48,24 +49,15 @@ class SourceDialog(QDialog):
 
 
 class AddDialog(QDialog):
-    def __init__(self, parent=None, default_dir: str = ".") -> None:
+    def __init__(self, parent=None) -> None:
         super().__init__(parent)
         self.setWindowTitle("Tambah Unduhan")
-        self.resize(560, 220)
+        self.resize(560, 180)
 
         self.url_edit = LineEdit(self)
         self.url_edit.setPlaceholderText("https://… (file biasa, .m3u8, atau .mpd)")
         self.name_edit = LineEdit(self)
         self.name_edit.setPlaceholderText("opsional — biarkan kosong untuk otomatis")
-        self.dir_edit = LineEdit(self)
-        self.dir_edit.setText(str(Path(default_dir).resolve()))
-
-        browse = QPushButton("…")
-        browse.setFixedWidth(32)
-        browse.clicked.connect(self._browse)
-        dir_row = QHBoxLayout()
-        dir_row.addWidget(self.dir_edit)
-        dir_row.addWidget(browse)
 
         self.kind_label = LineEdit(self)
         self.kind_label.setReadOnly(True)
@@ -75,7 +67,6 @@ class AddDialog(QDialog):
         form = QFormLayout(self)
         form.addRow("URL:", self.url_edit)
         form.addRow("Nama:", self.name_edit)
-        form.addRow("Folder:", dir_row)
         form.addRow("", self.kind_label)
 
         buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
@@ -84,11 +75,6 @@ class AddDialog(QDialog):
         form.addRow(buttons)
 
     # ------------------------------------------------------------------ util
-
-    def _browse(self) -> None:
-        chosen = QFileDialog.getExistingDirectory(self, "Pilih folder tujuan", self.dir_edit.text())
-        if chosen:
-            self.dir_edit.setText(chosen)
 
     def _update_kind(self, text: str) -> None:
         low = text.lower().split("?")[0]
@@ -101,6 +87,5 @@ class AddDialog(QDialog):
         return {
             "url": url,
             "name": self.name_edit.text().strip() or None,
-            "dest_dir": self.dir_edit.text().strip() or ".",
             "kind": "stream" if low.endswith((".m3u8", ".mpd")) else "file",
         }

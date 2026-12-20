@@ -9,7 +9,7 @@ from pathlib import Path
 from PySide6.QtCore import QItemSelectionModel, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QAction, QDesktopServices, QGuiApplication
 from PySide6.QtWidgets import (
-    QButtonGroup, QFileDialog, QHBoxLayout, QMainWindow, QMenu, QMessageBox,
+    QHBoxLayout, QMainWindow, QMenu, QMessageBox,
     QStyle, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 from qfluentwidgets import (
@@ -68,22 +68,6 @@ class TaskPage(QWidget):
         for b in (self.btn_add, self.btn_pause, self.btn_resume, self.btn_remove):
             header.addWidget(b)
 
-        # --- strip tab folder tujuan: sekali klik ganti folder unduhan ---
-        self.folder_group = QButtonGroup(self)
-        self.folder_group.setExclusive(True)
-        self.folder_group.buttonClicked.connect(self._on_folder_tab)
-        self._folder_tabs: dict[str, PushButton] = {}
-        self.folder_tabs = QHBoxLayout()
-        self.folder_tabs.setSpacing(6)
-        self.btn_add_folder = PushButton("+ Folder", self)
-        self.btn_add_folder.setToolTip("Tambah folder tujuan ke tab")
-        self.btn_add_folder.clicked.connect(self.on_add_folder)
-        folderbar = QHBoxLayout()
-        folderbar.setSpacing(8)
-        folderbar.addWidget(BodyLabel("Folder tujuan:", self))
-        folderbar.addLayout(self.folder_tabs, 1)
-        folderbar.addWidget(self.btn_add_folder)
-
         self.table = QTableWidget(0, len(COLS), self)
         self.table.setHorizontalHeaderLabels(COLS)
         self.table.setSelectionBehavior(QTableWidget.SelectRows)
@@ -106,72 +90,8 @@ class TaskPage(QWidget):
         root.setContentsMargins(24, 20, 24, 20)
         root.setSpacing(14)
         root.addLayout(header)
-        root.addLayout(folderbar)
         root.addWidget(card, 1)
         root.addLayout(footer)
-
-        # isi tab dari preferensi + folder default, lalu tandai folder aktif
-        for p in settings.get_folders(self.manager.default_dir):
-            self._ensure_folder_tab(p)
-        self._select_folder_tab(settings.get_last_dir(self.manager.default_dir))
-
-    # ------------------------------------------------------- tab folder tujuan
-    @staticmethod
-    def _norm(path: str) -> str:
-        return str(Path(path).resolve())
-
-    def _ensure_folder_tab(self, path: str) -> None:
-        key = self._norm(path)
-        if key in self._folder_tabs:
-            return
-        btn = PushButton(key.replace("\\", "/"), self)
-        btn.setCheckable(True)
-        btn.setToolTip(key)
-        btn.setProperty("flushFolder", key)
-        btn.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
-        btn.customContextMenuRequested.connect(
-            lambda pos, b=btn: self._folder_tab_menu(b, pos))
-        self._folder_tabs[key] = btn
-        self.folder_group.addButton(btn)
-        self.folder_tabs.addWidget(btn)
-
-    def _select_folder_tab(self, path: str) -> None:
-        self._ensure_folder_tab(path)
-        self._folder_tabs[self._norm(path)].setChecked(True)
-
-    def _on_folder_tab(self, btn) -> None:
-        if not btn.isChecked():
-            return
-        path = btn.property("flushFolder")
-        if path:
-            settings.set_last_dir(str(path))
-
-    def on_add_folder(self) -> None:
-        start = settings.get_last_dir(self.manager.default_dir)
-        path = QFileDialog.getExistingDirectory(self, "Pilih folder tujuan", start)
-        if not path:
-            return
-        key = self._norm(path)
-        settings.add_folder(key)
-        self._select_folder_tab(key)
-        settings.set_last_dir(key)
-
-    def _folder_tab_menu(self, btn, pos) -> None:
-        menu = QMenu(self)
-        close = menu.addAction("Tutup tab")
-        if menu.exec(btn.mapToGlobal(pos)) is not close:
-            return
-        path = str(btn.property("flushFolder") or "")
-        settings.remove_folder(path)
-        was_active = btn.isChecked()
-        self.folder_tabs.removeWidget(btn)
-        self.folder_group.removeButton(btn)
-        self._folder_tabs.pop(path, None)
-        btn.deleteLater()
-        if was_active:
-            fallback = self._norm(self.manager.default_dir)
-            self._select_folder_tab(fallback)
-            settings.set_last_dir(fallback)
 
 
 class MainWindow(FluentWindow):
@@ -362,7 +282,7 @@ class MainWindow(FluentWindow):
     # ------------------------------------------------------------------ aksi
 
     def on_add(self) -> None:
-        dialog = AddDialog(self, default_dir=settings.get_last_dir(self.manager.default_dir))
+        dialog = AddDialog(self)
         if dialog.exec() != AddDialog.Accepted:
             return
         v = dialog.values()
@@ -376,13 +296,11 @@ class MainWindow(FluentWindow):
                     referer: str | None = None) -> bool:
         headers = {"Referer": referer} if referer else None
         try:
-            self.manager.submit(url, dest_dir=v["dest_dir"], name=v["name"],
+            self.manager.submit(url, dest_dir=settings.flush_dir(), name=v["name"],
                                 kind=kind or v["kind"], headers=headers)
         except JobError as e:
             QMessageBox.warning(self, "Gagal", str(e))
             return False
-        settings.set_last_dir(v["dest_dir"])
-        self.page._select_folder_tab(v["dest_dir"])
         self.refresh()
         return True
 
@@ -497,7 +415,7 @@ class MainWindow(FluentWindow):
                 url = best["url"]
                 kind = job_kind_for(best)
         try:
-            return self.manager.submit(url, dest_dir=settings.get_last_dir(self.manager.default_dir),
+            return self.manager.submit(url, dest_dir=settings.flush_dir(),
                                        kind=kind, headers=headers)
         except JobError:
             return None

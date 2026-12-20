@@ -1,4 +1,9 @@
-"""Test preferensi app — folder tujuan terakhir yang diingat."""
+"""Test folder tujuan tetap: <folder unduhan Chrome>/Flush.
+
+Pilihan folder dihapus (permintaan operator, 2026-12-20): semua unduhan
+Flush selalu masuk ke folder khusus ``Flush`` di dalam folder unduhan
+Chrome (``download.default_directory``), fallback folder unduhan Windows.
+"""
 from __future__ import annotations
 
 import json
@@ -11,7 +16,7 @@ from unittest import mock
 from core import settings
 
 
-class TestLastDir(unittest.TestCase):
+class _ChromePrefsBase(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -20,96 +25,78 @@ class TestLastDir(unittest.TestCase):
         self.addCleanup(patcher.stop)
         self.tmp = Path(tmp.name)
 
-    def _write_raw(self, text: str) -> Path:
-        p = self.tmp / "flush" / "settings.json"
-        p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(text, encoding="utf-8")
-        return p
+    def prefs(self, profile: str, value) -> None:
+        path = (self.tmp / "Google" / "Chrome" / "User Data" / profile
+                / "Preferences")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        payload = {} if value is ... else {"download": {"default_directory": value}}
+        path.write_text(json.dumps(payload), encoding="utf-8")
 
-    def test_tanpa_file_kembali_ke_default(self):
-        self.assertEqual(settings.get_last_dir("C:/default"), "C:/default")
+    def home_downloads(self) -> str:
+        return str(Path.home() / "Downloads")
 
-    def test_set_lalu_get_mengingat_folder(self):
-        target = self.tmp / "unduhan"
+
+class TestChromeDownloadDir(_ChromePrefsBase):
+    def test_ikut_settingan_chrome(self):
+        target = self.tmp / "D-Downloads"
         target.mkdir()
-        settings.set_last_dir(str(target))
-        self.assertEqual(settings.get_last_dir("C:/default"),
-                         str(target.resolve()))
+        self.prefs("Default", str(target))
+        self.assertEqual(settings.chrome_download_dir(), str(target))
 
-    def test_folder_sudah_hilang_kembali_ke_default(self):
-        self._write_raw(json.dumps({"last_dir": str(self.tmp / "hilang")}))
-        self.assertEqual(settings.get_last_dir("C:/default"), "C:/default")
+    def test_fallback_tanpa_preferensi(self):
+        self.assertEqual(settings.chrome_download_dir(), self.home_downloads())
 
-    def test_file_rusak_kembali_ke_default(self):
-        self._write_raw("{bukan json")
-        self.assertEqual(settings.get_last_dir("C:/default"), "C:/default")
+    def test_fallback_nilai_bukan_string(self):
+        self.prefs("Default", 42)
+        self.assertEqual(settings.chrome_download_dir(), self.home_downloads())
 
-    def test_set_tidak_menghapus_kunci_lain(self):
-        self._write_raw(json.dumps({"shown": True}))
-        target = self.tmp / "unduhan"
+    def test_fallback_folder_tidak_ada(self):
+        self.prefs("Default", str(self.tmp / "tidak-ada"))
+        self.assertEqual(settings.chrome_download_dir(), self.home_downloads())
+
+    def test_fallback_preferensi_rusak(self):
+        path = (self.tmp / "Google" / "Chrome" / "User Data" / "Default"
+                / "Preferences")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("{bukan json", encoding="utf-8")
+        self.assertEqual(settings.chrome_download_dir(), self.home_downloads())
+
+    def test_profil_lain_saat_default_kosong(self):
+        target = self.tmp / "lain"
         target.mkdir()
-        settings.set_last_dir(str(target))
-        data = json.loads((self.tmp / "flush" / "settings.json").read_text("utf-8"))
-        self.assertTrue(data["shown"])
-        self.assertEqual(data["last_dir"], str(target.resolve()))
+        self.prefs("Profile 1", str(target))
+        self.assertEqual(settings.chrome_download_dir(), str(target))
 
-    def test_set_gagal_simpan_tidak_melempar(self):
-        # LOCALAPPDATA mengarah ke file (bukan folder) -> mkdir/write gagal
-        blocker = self.tmp / "file-bukan-dir"
-        blocker.write_text("x", encoding="utf-8")
-        with mock.patch.dict(os.environ, {"LOCALAPPDATA": str(blocker)}):
-            settings.set_last_dir(str(self.tmp))  # tidak boleh raise
+    def test_default_menang_atas_profil_lain(self):
+        a = self.tmp / "a"
+        b = self.tmp / "b"
+        a.mkdir()
+        b.mkdir()
+        self.prefs("Default", str(a))
+        self.prefs("Profile 1", str(b))
+        self.assertEqual(settings.chrome_download_dir(), str(a))
 
 
-class TestFolders(unittest.TestCase):
-    """Tab folder tujuan: daftar yang diingat + kelola tambah/buang."""
+class TestFlushDir(_ChromePrefsBase):
+    def test_folder_flush_dibuat_di_dalam_folder_chrome(self):
+        target = self.tmp / "D-Downloads"
+        target.mkdir()
+        self.prefs("Default", str(target))
+        got = settings.flush_dir()
+        self.assertEqual(got, str(target / "Flush"))
+        self.assertTrue((target / "Flush").is_dir())
 
-    def setUp(self):
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        patcher = mock.patch.dict(os.environ, {"LOCALAPPDATA": tmp.name})
-        patcher.start()
-        self.addCleanup(patcher.stop)
-        self.tmp = Path(tmp.name)
-        self.default = self.tmp / "default"
-        self.default.mkdir()
+    def test_stabil_antar_panggilan(self):
+        target = self.tmp / "D-Downloads"
+        target.mkdir()
+        self.prefs("Default", str(target))
+        self.assertEqual(settings.flush_dir(), settings.flush_dir())
 
-    def test_fresh_isi_default_saja(self):
-        self.assertEqual(settings.get_folders(str(self.default)),
-                         [str(self.default.resolve())])
-
-    def test_tambah_folder_muncul_di_daftar(self):
-        other = self.tmp / "lain"
-        other.mkdir()
-        settings.add_folder(str(other))
-        got = settings.get_folders(str(self.default))
-        self.assertIn(str(other.resolve()), got)
-        self.assertIn(str(self.default.resolve()), got)
-
-    def test_tambah_idempotent(self):
-        other = self.tmp / "lain"
-        other.mkdir()
-        settings.add_folder(str(other))
-        settings.add_folder(str(other))
-        got = settings.get_folders(str(self.default))
-        self.assertEqual(got.count(str(other.resolve())), 1)
-
-    def test_buang_folder_hilang_dari_daftar(self):
-        other = self.tmp / "lain"
-        other.mkdir()
-        settings.add_folder(str(other))
-        settings.remove_folder(str(other))
-        self.assertNotIn(str(other.resolve()), settings.get_folders(str(self.default)))
-
-    def test_folder_mati_tidak_ikut(self):
-        self._write_raw({"folders": [str(self.tmp / "mati")]})
-        self.assertEqual(settings.get_folders(str(self.default)),
-                         [str(self.default.resolve())])
-
-    def _write_raw(self, obj) -> None:
-        p = self.tmp / "flush" / "settings.json"
-        p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(json.dumps(obj), encoding="utf-8")
+    def test_idempotent_sudah_ada(self):
+        target = self.tmp / "D-Downloads"
+        (target / "Flush").mkdir(parents=True)
+        self.prefs("Default", str(target))
+        self.assertEqual(settings.flush_dir(), str(target / "Flush"))
 
 
 if __name__ == "__main__":

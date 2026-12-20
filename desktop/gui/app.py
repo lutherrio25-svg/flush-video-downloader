@@ -80,7 +80,7 @@ def _dispatch_invocation(payload: dict, reply, window, manager: JobManager | Non
     if new_url and isinstance(new_url, str) and window is not None and manager is not None:
         from core import settings
         gid = manager.submit(new_url,
-                             dest_dir=settings.get_last_dir(manager.default_dir),
+                             dest_dir=settings.flush_dir(),
                              kind=_kind_of(new_url))
         window.refresh()
         reply({"ok": True, "gid": gid})

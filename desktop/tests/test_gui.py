@@ -96,7 +96,7 @@ class TestGuiSmoke(unittest.TestCase):
         win.close()
 
     def test_dialog_detects_stream(self):
-        dialog = AddDialog(default_dir=str(self.out))
+        dialog = AddDialog()
         dialog.url_edit.setText("https://x/master.m3u8?token=1")
         v = dialog.values()
         self.assertEqual(v["kind"], "stream")
