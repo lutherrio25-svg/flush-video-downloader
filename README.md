@@ -37,9 +37,11 @@ Keduanya terhubung lewat **bridge WebSocket** lokal (`ws://127.0.0.1:6801`, pair
 
 ## Tags, Releases & Packages
 
-**Update Des 2026** — rilis terbaru **`app-v0.7.1`**: aset `flush-0.7.1-setup.exe`
+**Update Des 2026** — rilis terbaru **`app-v0.7.2`**: aset `flush-0.7.2-setup.exe`
 (installer Windows) live di
 [GitHub Releases](https://github.com/lutherrio25-svg/flush-video-downloader/releases).
+Isi 0.7.2: **unduh YouTube tanpa popup terminal** — spawn yt-dlp tersembunyi penuh
+(`CREATE_NO_WINDOW`, konsisten dengan downloader lain).
 Isi 0.7.1: **pemilih sumber "on point"** — kandidat sampah (`other`/meta/deep-scan) & URL
 duplikat dibuang otomatis; kalau tinggal 1 kandidat jelas, langsung diunduh tanpa dialog;
 dialog "Pilih Sumber" hanya muncul saat benar-benar ada beda kualitas (baris "720p · video",
@@ -48,9 +50,9 @@ Isi 0.7.0: **folder unduhan otomatis ikut settingan Chrome** — semua hasil und
 masuk folder khusus `<folder unduhan Chrome>\Flush` (mis. Chrome `D:\Downloads` →
 `D:\Downloads\Flush`); pilihan folder dihapus (tab folder & field Folder dibongkar).
 Isi 0.6.1–0.6.9: hapus massal log (Ctrl/Shift+klik) + identitas versi per-exe (VERSIONINFO) + perbaharuan dependensi & aksi CI + cek update tahan kuota API + ekstensi Chrome ikut terbundel + startup lebih mantap (splash penyiapan 2 dtk, buka app lagi menampilkan jendela) + gerbang media (respons non-media ditolak — tidak ada lagi "video" palsu di bawah 100 KB) + semua paket terbaru (ffmpeg N-130314, bundling lebih ramping) + **YouTube otomatis via yt-dlp** (URL halaman & stream kedaluwarsa dipulihkan dari Referer; butuh `yt-dlp` di PATH). Ekstensi dipasang dari menu app **Info → Pasang Ekstensi Chrome** (3 langkah, tanpa Chrome Web Store).
-Tag aktif: `app-v0.4.0` … `app-v0.7.1` — tiap rilis punya installer sendiri (build CI, test hijau).
+Tag aktif: `app-v0.4.0` … `app-v0.7.2` — tiap rilis punya installer sendiri (build CI, test hijau).
 
-Rilis diberi tag **`app-v<semver>`** (contoh: `app-v0.7.1`) — push tag → GitHub Actions
+Rilis diberi tag **`app-v<semver>`** (contoh: `app-v0.7.2`) — push tag → GitHub Actions
 ([`build-installer.yml`](.github/workflows/build-installer.yml)) menjalankan test wajib
 hijau → PyInstaller → Inno Setup → **Release otomatis** dengan aset installer.
 
