@@ -37,13 +37,16 @@ Keduanya terhubung lewat **bridge WebSocket** lokal (`ws://127.0.0.1:6801`, pair
 
 ## Tags, Releases & Packages
 
-**Update Des 2026** — rilis terbaru **`app-v0.6.9`**: aset `flush-0.6.9-setup.exe`
+**Update Des 2026** — rilis terbaru **`app-v0.7.0`**: aset `flush-0.7.0-setup.exe`
 (installer Windows) live di
 [GitHub Releases](https://github.com/lutherrio25-svg/flush-video-downloader/releases).
-Isi 0.6.1–0.6.9: hapus massal log (Ctrl/Shift+klik) + identitas versi per-exe (VERSIONINFO) + perbaharuan dependensi & aksi CI + cek update tahan kuota API + ekstensi Chrome ikut terbundel + startup lebih mantap (splash penyiapan 2 dtk, buka app lagi menampilkan jendela) + gerbang media (respons non-media ditolak — tidak ada lagi "video" palsu di bawah 100 KB) + semua paket terbaru (ffmpeg N-130314, bundling lebih ramping) + **tab folder tujuan** (sekali klik ganti folder unduhan, folder terakhir diingat) + **YouTube otomatis via yt-dlp** (URL halaman & stream kedaluwarsa dipulihkan dari Referer; butuh `yt-dlp` di PATH). Ekstensi dipasang dari menu app **Info → Pasang Ekstensi Chrome** (3 langkah, tanpa Chrome Web Store).
-Tag aktif: `app-v0.4.0` … `app-v0.6.9` — tiap rilis punya installer sendiri (build CI, test hijau).
+Isi 0.7.0: **folder unduhan otomatis ikut settingan Chrome** — semua hasil unduhan
+masuk folder khusus `<folder unduhan Chrome>\Flush` (mis. Chrome `D:\Downloads` →
+`D:\Downloads\Flush`); pilihan folder dihapus (tab folder & field Folder dibongkar).
+Isi 0.6.1–0.6.9: hapus massal log (Ctrl/Shift+klik) + identitas versi per-exe (VERSIONINFO) + perbaharuan dependensi & aksi CI + cek update tahan kuota API + ekstensi Chrome ikut terbundel + startup lebih mantap (splash penyiapan 2 dtk, buka app lagi menampilkan jendela) + gerbang media (respons non-media ditolak — tidak ada lagi "video" palsu di bawah 100 KB) + semua paket terbaru (ffmpeg N-130314, bundling lebih ramping) + **YouTube otomatis via yt-dlp** (URL halaman & stream kedaluwarsa dipulihkan dari Referer; butuh `yt-dlp` di PATH). Ekstensi dipasang dari menu app **Info → Pasang Ekstensi Chrome** (3 langkah, tanpa Chrome Web Store).
+Tag aktif: `app-v0.4.0` … `app-v0.7.0` — tiap rilis punya installer sendiri (build CI, test hijau).
 
-Rilis diberi tag **`app-v<semver>`** (contoh: `app-v0.6.9`) — push tag → GitHub Actions
+Rilis diberi tag **`app-v<semver>`** (contoh: `app-v0.7.0`) — push tag → GitHub Actions
 ([`build-installer.yml`](.github/workflows/build-installer.yml)) menjalankan test wajib
 hijau → PyInstaller → Inno Setup → **Release otomatis** dengan aset installer.
 
