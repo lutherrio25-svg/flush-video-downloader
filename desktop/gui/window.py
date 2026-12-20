@@ -311,7 +311,8 @@ class MainWindow(FluentWindow):
         background + poll via QTimer; kalau beberapa sumber dan `picker`,
         user memilih lewat SourceDialog (paritas popup ekstensi).
         """
-        from core.resolve import is_direct_media, job_kind_for, pick_best, resolve_sync
+        from core.resolve import (is_direct_media, job_kind_for, pick_best,
+                                  resolve_sync, tidy_sources)
 
         url = v["url"]
         if is_direct_media(url):
@@ -346,9 +347,10 @@ class MainWindow(FluentWindow):
                              kind="warn")
                 self._submit_job(url, v)
                 return
-            best = pick_best(sources) or sources[0]
-            if picker and len(sources) > 1:
-                dlg = SourceDialog(sources, self)
+            pool = tidy_sources(sources)
+            best = pick_best(pool) or pool[0]
+            if picker and len(pool) > 1:
+                dlg = SourceDialog(pool, self, best=best)
                 if dlg.exec() != SourceDialog.Accepted:
                     return
                 best = dlg.chosen() or best
@@ -393,7 +395,7 @@ class MainWindow(FluentWindow):
         return gid tetap); URL media langsung langsung di-submit tanpa jaringan.
         """
         from core.resolve import (ResolveError, is_direct_media, job_kind_for,
-                                  pick_best, resolve_sync)
+                                  pick_best, resolve_sync, tidy_sources)
 
         if not url.startswith(("http://", "https://")):
             return None  # sementara hanya http(s); protokol lain menyusul
@@ -410,7 +412,8 @@ class MainWindow(FluentWindow):
             finally:
                 QGuiApplication.restoreOverrideCursor()
             if sources:
-                best = pick_best(sources) or sources[0]
+                pool = tidy_sources(sources)
+                best = pick_best(pool) or pool[0]
                 headers = {"Referer": url}
                 url = best["url"]
                 kind = job_kind_for(best)

@@ -16,23 +16,34 @@ from qfluentwidgets import LineEdit
 class SourceDialog(QDialog):
     """Pilih sumber media hasil deteksi halaman web (paritas popup ekstensi).
 
-    Tiap baris: label · jenis · asal parser. Pilihan tersimpan di UserRole.
+    Tiap baris: kualitas · jenis (asal parser di tooltip). Best-match
+    diseleksi otomatis. Pilihan tersimpan di UserRole.
     """
 
-    def __init__(self, sources: list[dict], parent=None) -> None:
+    _KIND_TEXT = {"video": "video", "hls": "stream HLS", "dash": "stream DASH",
+                  "audio": "audio", "image": "gambar", "subtitle": "subtitle",
+                  "archive": "arsip", "other": "lainnya"}
+
+    def __init__(self, sources: list[dict], parent=None,
+                 best: dict | None = None) -> None:
         super().__init__(parent)
         self.setWindowTitle("Pilih Sumber")
         self.resize(560, 320)
 
         self.listw = QListWidget(self)
-        for src in sources:
-            label = src.get("label") or src.get("url", "(tanpa nama)")
-            kind = src.get("kind") or "?"
+        select_row = 0
+        for i, src in enumerate(sources):
+            label = str(src.get("label") or "").strip()
+            kind = self._KIND_TEXT.get(str(src.get("kind") or ""), "lainnya")
             origin = src.get("from") or "?"
-            item = QListWidgetItem(f"{label}   ·   {kind}   ·   {origin}")
+            shown = kind if label.lower() in ("", "auto") else f"{label} · {kind}"
+            item = QListWidgetItem(f"{shown}   ·   dari {origin}")
             item.setData(Qt.UserRole, src)
+            item.setToolTip(str(src.get("url") or ""))
             self.listw.addItem(item)
-        self.listw.setCurrentRow(0)
+            if best is not None and src is best:
+                select_row = i
+        self.listw.setCurrentRow(select_row)
         self.listw.itemDoubleClicked.connect(self.accept)
 
         buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)

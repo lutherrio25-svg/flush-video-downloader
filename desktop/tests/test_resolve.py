@@ -6,7 +6,7 @@ import asyncio
 import unittest
 
 from core import resolve
-from core.resolve import FetchResponse, job_kind_for, is_direct_media, pick_best
+from core.resolve import FetchResponse, job_kind_for, is_direct_media, pick_best, tidy_sources
 
 
 class _Status:

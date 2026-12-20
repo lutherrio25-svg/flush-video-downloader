@@ -127,6 +127,24 @@ def pick_best(sources: list[dict]) -> dict | None:
     return fn(sources) if fn else sources[0]
 
 
+def tidy_sources(sources: list[dict] | None) -> list[dict]:
+    """Bersihkan hasil resolve supaya "on point": buang duplikat URL dan
+    kandidat ``other`` (sisa meta/deep-scan) selama masih ada media nyata
+    (video/hls/dash/audio). Pemilih sumber cuma menawarkan yang masuk akal.
+    """
+    seen: set[str] = set()
+    uniq: list[dict] = []
+    for src in sources or []:
+        url = str((src or {}).get("url") or "")
+        if not url or url in seen:
+            continue
+        seen.add(url)
+        uniq.append(src)
+    real = [s for s in uniq
+            if str(s.get("kind") or "") in ("video", "hls", "dash", "audio")]
+    return real or uniq
+
+
 def is_direct_media(url: str) -> bool:
     """URL jelas-jelas media langsung (mp4/m3u8/…) → tak perlu resolve halaman."""
     if not url:
