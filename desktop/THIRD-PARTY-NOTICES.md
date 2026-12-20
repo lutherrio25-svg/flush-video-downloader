@@ -14,7 +14,7 @@ artefak build, bukan dari ingatan.
 | loguru | 0.8.0 | MIT | https://github.com/Delgan/loguru |
 | certifi | 2026.11.20 | MPL-2.0 | https://github.com/certifi/python-certifi |
 | N_m3u8DL-RE | 0.6.0-beta | MIT | https://github.com/nilaoda/N_m3u8DL-RE |
-| ffmpeg + ffprobe (shared build) | master lgpl | LGPL-3.0 | https://github.com/BtbN/FFmpeg-Builds (ffmpeg dijalankan sebagai proses terpisah) |
+| ffmpeg + ffprobe (shared build) | master lgpl | LGPL-3.0 | https://github.com/FFmpeg-Builds/FFmpeg-Builds (ffmpeg dijalankan sebagai proses terpisah) |
 | PyInstaller (bootloader build) | 6.22 | GPL-2.0 **dengan bootloader exception** | https://pyinstaller.org/ |
 
 ## Catatan lisensi penting

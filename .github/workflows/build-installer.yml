@@ -30,7 +30,7 @@ jobs:
       - name: Ambil ffmpeg LGPL shared (BtbN)
         shell: pwsh
         run: |
-          Invoke-WebRequest -Uri "https://github.com/BtbN/FFmpeg-Builds/releases/latest/download/ffmpeg-master-latest-win64-lgpl-shared.zip" -OutFile ff.zip
+          Invoke-WebRequest -Uri "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/latest/download/ffmpeg-master-latest-win64-lgpl-shared.zip" -OutFile ff.zip
           Expand-Archive ff.zip -DestinationPath ff
           $bin = (Get-ChildItem ff -Recurse -Filter ffmpeg.exe | Select-Object -First 1).DirectoryName
           "FLUSH_BUNDLE_FFMPEG_DIR=$bin" >> $env:GITHUB_ENV
