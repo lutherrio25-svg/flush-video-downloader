@@ -23,6 +23,7 @@ from typing import Any
 
 from core.jobs import Job, JobError, JobManager
 
+from core.settings import get_last_dir as _last_dir
 from core.version import __version__
 
 VERSION = f"flush/{__version__}"
@@ -231,7 +232,8 @@ class RpcService:
         options = params[1] if len(params) > 1 else {}
         if not isinstance(options, dict):
             raise RpcError("The parameter at 1 has wrong type.")
-        dest_dir, name = parse_target(options, self.manager.default_dir)
+        dest_dir, name = parse_target(options,
+                                      _last_dir(self.manager.default_dir))
         kind = "stream" if any(x in uris[0].lower() for x in (".m3u8", ".mpd")) else "file"
         return self.manager.submit(
             uris[0], dest_dir=dest_dir, name=name or None, kind=kind,

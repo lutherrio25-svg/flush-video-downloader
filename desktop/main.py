@@ -23,7 +23,7 @@ from core.client import ClientConfig, WreqTransport, build_client
 from core.engine import EngineConfig, EngineError, download
 from core.m3u8 import MasterPlaylist, M3U8Error, MediaPlaylist, parse_m3u8
 from core.m3u8dl import M3U8DLError
-from core import m3u8dl
+from core import m3u8dl, ytdlp
 from core.probe import ProbeError, probe
 from core.resume import record_path_for
 from core.version import __version__
@@ -227,7 +227,8 @@ def main(argv: list[str] | None = None) -> int:
     # URL halaman (tanpa ekstensi media) di-scan dulu: parser mendeteksi
     # flashvars/config player/JSON social/og:meta + endpoint embed ->
     # URL media asli. URL media langsung dilewat tanpa resolve.
-    if not args.no_resolve and not _is_direct_url(args.url):
+    if not args.no_resolve and not _is_direct_url(args.url) \
+            and not ytdlp.is_youtube_url(args.url, headers):
         args = _resolve_cli_url(args, headers)
 
     transport = WreqTransport(build_client(ClientConfig(emulation=args.emulation)))
@@ -239,6 +240,16 @@ def main(argv: list[str] | None = None) -> int:
     record: Path | None = None
 
     try:
+        # ---------- keluarga YouTube: serahkan ke yt-dlp ----------
+        # URL halaman/stream kedaluwarsa tidak bisa ditangani engine direct;
+        # yt-dlp punya extractor tanda-tangan/SABR-nya.
+        if ytdlp.is_youtube_url(args.url, headers):
+            from types import SimpleNamespace
+            job = SimpleNamespace(url=args.url, dest_dir=args.output_dir,
+                                  name=args.name, headers=headers)
+            path = asyncio.run(ytdlp.run(job, None))
+            print(f"OK {path}")
+            return EXIT_OK
         # ---------- mode stream (HLS/DASH): serahkan ke N_m3u8DL-RE ----------
         if args.stream or re.search(r"\.(m3u8|mpd)([?#]|$)", args.url):
             return _run_stream(args, headers, transport)
@@ -475,10 +486,19 @@ def _make_manager(args, headers: dict[str, str]):
                          or Path.home() / "AppData" / "Local") / "flush")
         state_dir.mkdir(parents=True, exist_ok=True)
         state_path = state_dir / "dc-jobs.json"
+
+    def _dispatch(inner):
+        # keluarga YouTube (halaman / stream kedaluwarsa) -> yt-dlp
+        async def wrapper(job, on_progress):
+            if ytdlp.is_youtube_url(job.url, job.headers or {}):
+                return await ytdlp.run(job, on_progress)
+            return await inner(job, on_progress)
+        return wrapper
+
     return JobManager(
         default_dir=out_dir,
-        runner=_make_engine_runner(transport, config),
-        stream_runner=_stream_runner,
+        runner=_dispatch(_make_engine_runner(transport, config)),
+        stream_runner=_dispatch(_stream_runner),
         max_active=args.max_active,
         state_path=state_path,
     )
