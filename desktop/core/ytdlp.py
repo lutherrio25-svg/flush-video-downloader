@@ -20,6 +20,8 @@ import shutil
 from collections.abc import Callable
 from pathlib import Path
 
+from core import procs
+
 from core.jobs import JobError
 
 _PAGE_RE = re.compile(
@@ -108,7 +110,7 @@ async def run(job, on_progress: Callable[[int, int | None, float], None] | None 
     before = {p for p in dest.glob(stem + ".*") if p.is_file()}
     proc = await asyncio.create_subprocess_exec(
         *argv, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT,
-        cwd=str(dest))
+        cwd=str(dest), **procs.hidden())
     total: int | None = None
     tail: list[str] = []
     assert proc.stdout is not None

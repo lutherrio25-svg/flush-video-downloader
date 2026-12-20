@@ -8,7 +8,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import mock
 
-from core import m3u8dl, procs
+from core import m3u8dl, procs, ytdlp
 from gui import updater
 
 
@@ -76,4 +76,37 @@ class NoConsolePopupTest(unittest.TestCase):
 
             with mock.patch.object(updater.subprocess, "Popen", fake_popen):
                 updater.apply_and_relaunch(setup, app)
+            self.assertEqual(seen.get("creationflags"), procs.CREATE_NO_WINDOW)
+
+    def test_ytdlp_spawn_hidden(self):
+        from types import SimpleNamespace
+        seen: dict = {}
+        with TemporaryDirectory(ignore_cleanup_errors=True) as d:
+            job = SimpleNamespace(url="https://www.youtube.com/watch?v=abc1234",
+                                  dest_dir=d, name="video contoh", headers={})
+
+            async def fake_exec(*argv, **kw):
+                seen.update(kw)
+                (Path(d) / "video contoh.mp4").write_bytes(b"x")
+
+                class P:
+                    returncode = 0
+                    stdout = None
+
+                    async def wait(self):
+                        return 0
+
+                p = P()
+
+                async def lines():
+                    if False:
+                        yield b""
+
+                p.stdout = lines()
+                return p
+
+            with mock.patch.object(ytdlp, "find_binary", lambda: "yt-dlp.exe"), \
+                 mock.patch.object(ytdlp.asyncio, "create_subprocess_exec",
+                                   side_effect=fake_exec):
+                asyncio.run(ytdlp.run(job, None))
             self.assertEqual(seen.get("creationflags"), procs.CREATE_NO_WINDOW)
